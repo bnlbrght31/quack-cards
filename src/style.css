@@ -265,6 +265,8 @@ button {
 
 .seat-1 .who,
 .seat-3 .who { flex-direction: column; gap: 2px; }
+.seat-1 .tag,
+.seat-3 .tag { font-size: 10px; max-width: 70px; padding: 2px 6px; }
 
 .side {
   position: relative;
