@@ -317,6 +317,7 @@ export class Table implements Screen {
   }
 
   private async act(action: Action): Promise<void> {
+    if (this.dead) return; // left the table: never save over whatever game comes next
     let r: { state: GameState; events: GameEvent[] };
     try {
       r = apply(this.s, action);

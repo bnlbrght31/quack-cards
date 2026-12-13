@@ -124,7 +124,13 @@ export class QuackSync {
     private kv: KeyValue = localKeyValue,
   ) {
     this.state = this.code ? { kind: 'offline', at: null } : { kind: 'off' };
+    // Only changes to the shared part (players, coins, unlocks) need a sync; the game in
+    // progress is saved after every move and stays on this device.
+    let shared = stableJson(syncedPart(store.data));
     store.onChange(() => {
+      const now = stableJson(syncedPart(store.data));
+      if (now === shared) return;
+      shared = now;
       if (!this.applying) this.schedule();
     });
   }

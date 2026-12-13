@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest';
-import { addPlayer, award, lifetimeCoins } from '../game/save';
+import { describe, expect, it, vi } from 'vitest';
+import { newGame } from '../engine/game';
+import { addPlayer, award, lifetimeCoins, setGame } from '../game/save';
 import { SaveStore, type KeyValue } from '../game/store';
 import { QuackSync, importFamilyPlayers, type QuackApi, type Reply } from './quack-sync';
 
@@ -151,6 +152,27 @@ describe('QuackSync', () => {
     const coins = (st: SaveStore) => st.data.players.map((p) => [p.id, lifetimeCoins(p)]).sort();
     expect(coins(a.store)).toEqual([['p-a', 5], ['p-b', 20]]);
     expect(coins(b.store)).toEqual(coins(a.store));
+  });
+
+  it('saving a game in progress does not start a sync; earning coins does', async () => {
+    const server = new FakeServer();
+    let gets = 0;
+    const getQuack = server.getQuack.bind(server);
+    server.getQuack = async () => (gets++, getQuack());
+    const { store, sync } = setup(server);
+    await sync.link(CODE);
+    vi.useFakeTimers();
+    try {
+      const before = gets;
+      for (let i = 0; i < 5; i++) store.update((s) => setGame(s, 'p-a', { state: newGame(i), difficulty: 'easy', teammate: 'cow', opponents: ['mono', 'bull'] }));
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(gets).toBe(before);
+      store.update((s) => award(s, 'p-a', 'easy'));
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(gets).toBe(before + 1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('unlink forgets the code but keeps players', async () => {
