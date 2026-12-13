@@ -1,0 +1,580 @@
+// The game table (layout A): teammate across the top with a face-up fan, opponents on the sides
+// holding fanned backs, deck and discard in the middle, your fan at the bottom with Quack! under it.
+//
+// The engine decides everything; this file asks the right player for an action, applies it, and
+// plays the resulting events back as animations and short messages a kid can follow.
+import { brainFor, chooseAction, willQuack } from '../engine/ai';
+import { COLOR_FRIEND, COLORS, FRIEND_NAMES, isWild, type Card, type Color, type FriendId } from '../engine/cards';
+import { IllegalAction, apply, canChallenge, legalPlays, topCard, type Action, type GameEvent, type GameState } from '../engine/game';
+import type { SavedGame } from '../game/save';
+import type { Sfx } from './audio';
+import { cardBack, cardFace, CARD_RATIO, faceUrl } from './card-view';
+import { h, type Screen } from './dom';
+import { fanPositions, fanLayout } from './fan';
+import { tableClass } from './themes';
+
+export interface TableCtx {
+  playerName: string;
+  playerAvatar: FriendId;
+  back: string;
+  table: string;
+  sfx: Sfx;
+  onSave(g: SavedGame): void;
+  onEnd(g: SavedGame, winnerTeam: number): void;
+  onLeave(): void;
+}
+
+/** How long you have to tap Quack! after going down to one card. */
+export const QUACK_GRACE_MS = { easy: 4000, medium: 2500, hard: 1500 } as const;
+
+const COLOR_WORD: Record<Color, string> = { red: 'red', yellow: 'yellow', green: 'green', blue: 'blue' };
+const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
+type Pick = (a: Action) => void;
+
+export class Table implements Screen {
+  el: HTMLElement;
+  private s: GameState;
+  private dead = false;
+  private busy = false;
+  /** Set while waiting for the kid: resolves with their action. */
+  private pick: Pick | null = null;
+  /** Set during the Quack! grace window: resolves when they tap it. */
+  private quackWait: (() => void) | null = null;
+  private resize: ResizeObserver | null = null;
+
+  private seatEls: HTMLElement[] = [];
+  private fanEls: HTMLElement[] = [];
+  private deckEl!: HTMLElement;
+  private discardEl!: HTMLElement;
+  private badgeEl!: HTMLElement;
+  private statusEl!: HTMLElement;
+  private keepBtn!: HTMLButtonElement;
+  private arrowEl!: HTMLElement;
+  private colorDot!: HTMLElement;
+  private quackBtn!: HTMLButtonElement;
+  private layer!: HTMLElement;
+  private sheet: HTMLElement | null = null;
+
+  constructor(
+    private g: SavedGame,
+    private ctx: TableCtx,
+  ) {
+    this.s = g.state;
+    this.el = this.build();
+    requestAnimationFrame(() => {
+      if (this.dead) return;
+      this.render();
+      this.resize = new ResizeObserver(() => this.render());
+      this.resize.observe(this.el);
+      void this.run();
+    });
+  }
+
+  destroy(): void {
+    this.dead = true;
+    this.resize?.disconnect();
+  }
+
+  // ---- who's who ------------------------------------------------------------------------
+
+  private friend(seat: number): FriendId {
+    if (seat === 0) return this.ctx.playerAvatar;
+    if (seat === 2) return this.g.teammate;
+    return this.g.opponents[seat === 1 ? 0 : 1];
+  }
+
+  private name(seat: number): string {
+    return seat === 0 ? 'You' : FRIEND_NAMES[this.friend(seat)];
+  }
+
+  // ---- building and drawing ---------------------------------------------------------------
+
+  private build(): HTMLElement {
+    const who = (seat: number) =>
+      h(
+        'div',
+        { class: `who who-${seat}` },
+        h('img', { class: 'avatar', src: faceUrl(this.friend(seat)), alt: '' }),
+        seat === 2
+          ? h('span', { class: 'tag team' }, this.name(2), h('small', {}, 'your team'))
+          : h('span', { class: 'tag' }, seat === 0 ? this.ctx.playerName : this.name(seat)),
+      );
+    const fan = (seat: number) => {
+      const f = h('div', { class: `fan fan-${seat}` });
+      this.fanEls[seat] = f;
+      return f;
+    };
+
+    this.deckEl = h('button', { class: 'pile deck', 'aria-label': 'Draw a card', onclick: () => this.tapDeck() });
+    this.discardEl = h('div', { class: 'pile discard' });
+    this.badgeEl = h('div', { class: 'stack-badge', hidden: true });
+    this.colorDot = h('div', { class: 'color-dot' });
+    this.arrowEl = h('span', { class: 'arrow' }, '↻');
+    this.statusEl = h('span', { class: 'status' });
+    this.keepBtn = h('button', { class: 'keep-btn', hidden: true, onclick: () => this.pick?.({ type: 'keep', seat: 0 }) }, 'Keep it') as HTMLButtonElement;
+    this.quackBtn = h('button', { class: 'quack', onclick: () => this.tapQuack() }, 'Quack!');
+    this.layer = h('div', { class: 'layer' });
+
+    const seat = (n: number, ...kids: HTMLElement[]) => {
+      const el = h('div', { class: `seat seat-${n}` }, ...kids);
+      this.seatEls[n] = el;
+      return el;
+    };
+
+    return h(
+      'div',
+      { class: `screen table ${tableClass(this.ctx.table)}` },
+      h(
+        'div',
+        { class: 'topbar' },
+        h('button', { class: 'icon-btn', 'aria-label': 'Leave game', onclick: () => this.askLeave() }, '✕'),
+        h('button', {
+          class: 'icon-btn',
+          'aria-label': 'Sound on or off',
+          onclick: (e: Event) => {
+            this.ctx.sfx.setMuted(!this.ctx.sfx.muted);
+            (e.currentTarget as HTMLElement).textContent = this.ctx.sfx.muted ? '🔇' : '🔊';
+          },
+        }, this.ctx.sfx.muted ? '🔇' : '🔊'),
+      ),
+      seat(2, who(2), fan(2)),
+      h(
+        'div',
+        { class: 'middle' },
+        seat(1, who(1), h('div', { class: 'side' }, fan(1))),
+        h(
+          'div',
+          { class: 'center' },
+          h('div', { class: 'piles' }, this.deckEl, h('div', { class: 'discard-wrap' }, this.discardEl, this.badgeEl)),
+          h('div', { class: 'status-row' }, this.arrowEl, this.colorDot, this.statusEl, this.keepBtn),
+        ),
+        seat(3, who(3), h('div', { class: 'side' }, fan(3))),
+      ),
+      seat(0, fan(0)),
+      h('div', { class: 'bottombar' }, who(0), this.quackBtn, h('div', { class: 'spacer' })),
+      this.layer,
+    );
+  }
+
+  /** Card widths for this screen size. */
+  private sizes() {
+    const w = this.el.clientWidth || 390;
+    const hgt = this.el.clientHeight || 800;
+    const lg = Math.round(Math.max(48, Math.min(86, w * 0.19, hgt * 0.095)));
+    return { lg, md: Math.round(lg * 0.62), sm: Math.round(lg * 0.5), pile: Math.round(lg * 1.05) };
+  }
+
+  private render(): void {
+    if (this.dead) return;
+    const s = this.s;
+    const z = this.sizes();
+    const mine = s.turn === 0 && this.pick !== null;
+    const playable = new Set(mine ? legalPlays(s, 0).map((c) => c.id) : []);
+
+    // Leave room for the outer cards' tilt so the fan never pokes off the screen.
+    const handWidth = (this.fanEls[0].clientWidth || this.el.clientWidth) - Math.round(z.lg * 0.5);
+    this.renderFan(0, s.hands[0], { w: z.lg, faceUp: true, playable, mine, width: handWidth });
+    this.renderFan(2, s.hands[2], { w: z.md, faceUp: true, width: Math.min(this.el.clientWidth * 0.7, 300) });
+    for (const seat of [1, 3]) {
+      const side = this.fanEls[seat].parentElement as HTMLElement;
+      const length = Math.max(120, side.clientHeight || 200);
+      this.renderFan(seat, s.hands[seat], { w: z.sm, faceUp: false, width: length });
+    }
+
+    // Piles.
+    this.deckEl.replaceChildren(cardBack(this.ctx.back, z.pile));
+    this.deckEl.classList.toggle('can-draw', mine && s.pending === 0 && s.drawn === null && playable.size === 0);
+    this.discardEl.replaceChildren(cardFace(topCard(s), z.pile));
+    this.discardEl.dataset.color = s.color;
+    this.colorDot.dataset.color = s.color;
+    this.colorDot.replaceChildren(h('img', { src: faceUrl(COLOR_FRIEND[s.color]), alt: `${COLOR_WORD[s.color]} in play` }));
+    this.badgeEl.hidden = s.pending === 0;
+    this.badgeEl.textContent = `+${s.pending}`;
+    this.arrowEl.textContent = s.dir === 1 ? '↻' : '↺';
+
+    for (let seat = 0; seat < 4; seat++) this.seatEls[seat].classList.toggle('active', s.turn === seat && s.winner === null);
+    (this.el.querySelector('.who-0') as HTMLElement).classList.toggle('active', s.turn === 0 && s.winner === null);
+    this.statusEl.textContent = this.statusText();
+    this.statusEl.classList.toggle('mine', s.turn === 0);
+    this.keepBtn.hidden = !(mine && s.drawn !== null);
+
+    const canQuack = (this.pick !== null || this.quackWait !== null) && s.hands[0].length <= 2 && !s.quacked[0];
+    this.quackBtn.disabled = !canQuack;
+    const needed = this.quackWait !== null || (mine && s.hands[0].length === 2 && legalPlays(s, 0).length > 0);
+    this.quackBtn.classList.toggle('pulse', canQuack && needed && (this.g.difficulty === 'easy' || this.quackWait !== null));
+    this.quackBtn.classList.toggle('done', s.quacked[0] && s.hands[0].length <= 2);
+  }
+
+  private statusText(): string {
+    const s = this.s;
+    if (s.winner !== null) return s.winner === 0 ? 'Your team wins!' : 'So close!';
+    if (s.turn !== 0) return `${this.name(s.turn)} is thinking…`;
+    if (this.quackWait) return 'Quick! Tap Quack!';
+    if (s.pending > 0) return `Stack, or take ${s.pending}`;
+    if (s.drawn !== null) return 'Play it?';
+    return legalPlays(s, 0).length ? 'Your turn' : 'Your turn: draw a card';
+  }
+
+  private renderFan(seat: number, cards: Card[], o: { w: number; faceUp: boolean; width: number; playable?: Set<number>; mine?: boolean }): void {
+    const fanEl = this.fanEls[seat];
+    const n = cards.length;
+    const spots = fanPositions(n, o.width, o.w);
+    const scroll = fanLayout(n, o.width, o.w).scroll;
+    const cardH = Math.round(o.w * CARD_RATIO);
+    const lift = Math.round(o.w * 0.32);
+    const arc = spots.reduce((m, p) => Math.max(m, p.y), 0);
+    fanEl.classList.toggle('scroll', scroll);
+    fanEl.style.width = seat === 1 || seat === 3 ? `${o.width}px` : '';
+    fanEl.style.height = `${cardH + arc + (o.mine ? lift : 4)}px`;
+    const inner = h('div', { class: 'fan-inner' });
+    inner.style.width = scroll ? `${spots[n - 1].x + o.w + 8}px` : `${o.width}px`;
+    inner.style.height = fanEl.style.height;
+    cards.forEach((card, i) => {
+      const el = o.faceUp ? cardFace(card, o.w) : cardBack(this.ctx.back, o.w);
+      const p = spots[i];
+      const up = o.playable?.has(card.id) ?? false;
+      el.style.left = `${p.x}px`;
+      el.style.top = `${(o.mine ? lift : 2) + p.y}px`;
+      el.style.transform = `rotate(${p.rot}deg)${up ? ` translateY(-${lift}px)` : ''}`;
+      if (o.mine) {
+        el.classList.toggle('playable', up);
+        el.classList.toggle('dull', o.playable !== undefined && o.playable.size > 0 && !up && this.s.turn === 0);
+        el.addEventListener('click', () => this.tapCard(card, el));
+      }
+      inner.append(el);
+    });
+    fanEl.replaceChildren(inner);
+  }
+
+  // ---- the game loop ------------------------------------------------------------------------
+
+  private async run(): Promise<void> {
+    while (!this.dead && this.s.winner === null) {
+      if (this.s.unquacked !== null) {
+        await this.resolveUnquacked();
+        continue;
+      }
+      if (this.s.turn === 0) {
+        const action = await this.askKid();
+        if (this.dead) return;
+        await this.act(action);
+      } else {
+        await sleep(650 + Math.random() * 400);
+        if (this.dead) return;
+        const seat = this.s.turn;
+        const brain = brainFor(seat, this.g.difficulty);
+        const action = chooseAction(this.s, seat, brain, Math.random);
+        if (action.type === 'play' && this.s.hands[seat].length === 2 && willQuack(brain, Math.random)) await this.act({ type: 'quack', seat });
+        await this.act(action);
+      }
+    }
+    if (this.dead || this.s.winner === null) return;
+    this.render();
+    if (this.s.winner === 0) this.ctx.sfx.fanfare();
+    else this.ctx.sfx.aww();
+    await sleep(1400);
+    if (!this.dead) this.ctx.onEnd(this.g, this.s.winner);
+  }
+
+  /** Someone went down to one card without calling Quack!. */
+  private async resolveUnquacked(): Promise<void> {
+    const seat = this.s.unquacked as number;
+    if (seat === 0) {
+      const tapped = await new Promise<boolean>((resolve) => {
+        const timer = setTimeout(() => {
+          this.quackWait = null;
+          resolve(false);
+        }, QUACK_GRACE_MS[this.g.difficulty]);
+        this.quackWait = () => {
+          clearTimeout(timer);
+          this.quackWait = null;
+          resolve(true);
+        };
+        this.render();
+      });
+      if (this.dead) return;
+      if (tapped) {
+        await this.act({ type: 'quack', seat: 0 });
+        return;
+      }
+    } else {
+      await sleep(700);
+    }
+    if (!this.dead) await this.act({ type: 'catch' });
+  }
+
+  private askKid(): Promise<Action> {
+    return new Promise<Action>((resolve) => {
+      this.pick = (a) => {
+        this.pick = null;
+        this.closeSheet();
+        resolve(a);
+      };
+      this.render();
+      this.showTurnSheet();
+    });
+  }
+
+  private async act(action: Action): Promise<void> {
+    let r: { state: GameState; events: GameEvent[] };
+    try {
+      r = apply(this.s, action);
+    } catch (e) {
+      if (e instanceof IllegalAction) return;
+      throw e;
+    }
+    this.busy = true;
+    const before = this.s;
+    this.s = r.state;
+    this.g = { ...this.g, state: r.state };
+    this.ctx.onSave(this.g);
+    await this.playback(before, r.events);
+    this.busy = false;
+    this.render();
+  }
+
+  // ---- kid input ---------------------------------------------------------------------------
+
+  private async tapCard(card: Card, el: HTMLElement): Promise<void> {
+    if (!this.pick || this.busy) return;
+    const legal = legalPlays(this.s, 0).some((c) => c.id === card.id);
+    if (!legal) {
+      this.ctx.sfx.invalid();
+      el.animate([{ translate: '0' }, { translate: '-5px' }, { translate: '5px' }, { translate: '0' }], { duration: 220 });
+      return;
+    }
+    if (isWild(card)) {
+      const color = await this.pickColor();
+      if (!color || !this.pick) return;
+      this.pick({ type: 'play', seat: 0, cardId: card.id, color });
+    } else {
+      this.pick({ type: 'play', seat: 0, cardId: card.id });
+    }
+  }
+
+  private tapDeck(): void {
+    if (!this.pick || this.busy || this.s.pending > 0 || this.s.drawn !== null) return;
+    this.pick({ type: 'draw', seat: 0 });
+  }
+
+  private tapQuack(): void {
+    if (this.quackBtn.disabled) return;
+    this.ctx.sfx.unlock();
+    if (this.quackWait) {
+      this.quackWait();
+      return;
+    }
+    if (!this.pick || this.busy) return;
+    // Calling it before your last-but-one card: apply right away, it's still your turn.
+    const r = apply(this.s, { type: 'quack', seat: 0 });
+    this.s = r.state;
+    this.g = { ...this.g, state: r.state };
+    this.ctx.onSave(this.g);
+    this.ctx.sfx.quack();
+    this.bubble(0, 'Quack!');
+    this.render();
+  }
+
+  private pickColor(): Promise<Color | null> {
+    return new Promise((resolve) => {
+      const done = (c: Color | null) => {
+        box.remove();
+        resolve(c);
+      };
+      const box = h(
+        'div',
+        { class: 'overlay' },
+        h(
+          'div',
+          { class: 'picker' },
+          h('div', { class: 'picker-title' }, 'Pick a color'),
+          h(
+            'div',
+            { class: 'picker-grid' },
+            ...COLORS.map((c) =>
+              h('button', { class: `color-btn c-${c}`, 'aria-label': COLOR_WORD[c], onclick: () => done(c) }, h('img', { src: faceUrl(COLOR_FRIEND[c]), alt: '' })),
+            ),
+          ),
+          h('button', { class: 'text-btn', onclick: () => done(null) }, 'Back'),
+        ),
+      );
+      this.layer.append(box);
+    });
+  }
+
+  /** The panel for a pending stack (Stack / Challenge / Take) or a drawn card (Keep). */
+  private showTurnSheet(): void {
+    const s = this.s;
+    if (s.pending > 0) {
+      const fromSeat = this.lastPlayer();
+      const stackers = legalPlays(s, 0);
+      const isFour = s.pendingKind === 'wild4';
+      const challenge = canChallenge(s, 0) && s.lastWild4;
+      const who = this.name(s.lastWild4?.seat ?? fromSeat);
+      const buttons: HTMLElement[] = [];
+      if (stackers.length) buttons.push(h('div', { class: 'sheet-hint' }, `Stack: tap a glowing card → +${s.pending + (stackers.some((c) => c.kind === 'draw2') ? 2 : 4)}`));
+      if (challenge && s.lastWild4) {
+        const c = COLOR_WORD[s.lastWild4.color];
+        buttons.push(
+          h(
+            'button',
+            { class: 'sheet-btn challenge', onclick: () => this.pick?.({ type: 'challenge', seat: 0 }) },
+            'Challenge! 🔍',
+            h('small', {}, `Did ${who} have ${c}? Then ${who} draws ${s.pending}. If not, you draw ${s.pending + 2}.`),
+          ),
+        );
+      }
+      buttons.push(h('button', { class: 'sheet-btn take', onclick: () => this.pick?.({ type: 'take', seat: 0 }) }, `Take ${s.pending} cards`));
+      this.openSheet(
+        h('div', { class: 'sheet-title' }, `${this.name(fromSeat)} played ${isFour ? 'Draw 4' : 'Draw 2'}!`),
+        h('div', { class: 'sheet-sub' }, 'Stack is ', h('b', {}, `+${s.pending}`), isFour && s.lastWild4 ? ` · it was ${COLOR_WORD[s.lastWild4.color]}` : ''),
+        ...buttons,
+      );
+    }
+  }
+
+  private lastPlayer(): number {
+    // The seat before you in the current direction played the top card.
+    return (0 - this.s.dir + 4) % 4;
+  }
+
+  private openSheet(...kids: HTMLElement[]): void {
+    this.closeSheet();
+    this.sheet = h('div', { class: 'sheet' }, ...kids);
+    // Sit just above your hand, so the glowing cards you can stack stay in sight.
+    const host = this.el.getBoundingClientRect();
+    const hand = this.fanEls[0].getBoundingClientRect();
+    this.sheet.style.bottom = `${Math.max(8, host.bottom - hand.top + 4)}px`;
+    this.layer.append(this.sheet);
+  }
+
+  private closeSheet(): void {
+    this.sheet?.remove();
+    this.sheet = null;
+  }
+
+  private askLeave(): void {
+    const box = h(
+      'div',
+      { class: 'overlay' },
+      h(
+        'div',
+        { class: 'picker' },
+        h('div', { class: 'picker-title' }, 'Leave the game?'),
+        h('p', {}, 'It’s saved. You can keep playing later.'),
+        h('button', { class: 'big-btn', onclick: () => box.remove() }, 'Keep playing'),
+        h('button', { class: 'text-btn', onclick: () => this.ctx.onLeave() }, 'Leave'),
+      ),
+    );
+    this.layer.append(box);
+  }
+
+  // ---- playback ------------------------------------------------------------------------------
+
+  private async playback(before: GameState, events: GameEvent[]): Promise<void> {
+    const sfx = this.ctx.sfx;
+    for (const e of events) {
+      if (this.dead) return;
+      switch (e.type) {
+        case 'play': {
+          const from = e.seat === 0 ? (this.fanEls[0].querySelector(`[data-id="${e.card.id}"]`) as HTMLElement | null) : null;
+          if (from) from.style.visibility = 'hidden';
+          await this.fly(from ?? this.fanEls[e.seat], this.discardEl, cardFace(e.card, this.sizes().pile), 260);
+          sfx.swap();
+          this.discardEl.replaceChildren(cardFace(e.card, this.sizes().pile));
+          this.discardEl.dataset.color = e.color;
+          this.render();
+          if (isWild(e.card)) await this.toast(`${this.name(e.seat)} picked ${COLOR_WORD[e.color]}!`, e.color, 700);
+          break;
+        }
+        case 'draw': {
+          if (e.count === 0) break;
+          const shown = Math.min(e.count, 6);
+          const flights: Promise<void>[] = [];
+          for (let i = 0; i < shown; i++) {
+            flights.push(sleep(i * 90).then(() => this.fly(this.deckEl, this.fanEls[e.seat], cardBack(this.ctx.back, this.sizes().md), 280)));
+          }
+          sfx.select();
+          if (e.reason === 'stack') void this.toast(`${this.name(e.seat)} ${e.seat === 0 ? 'take' : 'takes'} ${e.count}!`, null, 900);
+          await Promise.all(flights);
+          this.render(); // show the new cards before the next message
+          break;
+        }
+        case 'skip':
+          sfx.beep();
+          await this.toast(e.seat === 0 ? 'You’re skipped!' : `${this.name(e.seat)} is skipped!`, null, 800);
+          break;
+        case 'reverse':
+          sfx.beep(true);
+          this.arrowEl.textContent = e.dir === 1 ? '↻' : '↺';
+          this.arrowEl.animate([{ transform: 'rotate(0)' }, { transform: 'rotate(360deg)' }], { duration: 500 });
+          await this.toast('Reverse!', null, 700);
+          break;
+        case 'challenge': {
+          const target = this.name(e.target);
+          const color = before.lastWild4 ? COLOR_WORD[before.lastWild4.color] : '';
+          const msg = e.guilty
+            ? `${target} had a ${color} card! ${target} ${e.target === 0 ? 'draw' : 'draws'} ${e.count}.`
+            : `${target} had no ${color}! ${this.name(e.seat)} ${e.seat === 0 ? 'draw' : 'draws'} ${e.count}.`;
+          sfx.horn();
+          await this.toast(msg, null, 2000);
+          break;
+        }
+        case 'quack':
+          sfx.quack();
+          this.bubble(e.seat, 'Quack!');
+          break;
+        case 'caught':
+          sfx.aww();
+          await this.toast(e.seat === 0 ? 'Oops! You forgot to Quack! +2' : `${this.name(e.seat)} forgot to Quack! +2`, null, 1300);
+          break;
+        case 'reshuffle':
+          sfx.shuffle();
+          await this.toast('Shuffling the pile…', null, 600);
+          break;
+        case 'turn':
+        case 'win':
+          break;
+      }
+    }
+  }
+
+  private async fly(from: HTMLElement, to: HTMLElement, card: HTMLElement, ms: number): Promise<void> {
+    const host = this.el.getBoundingClientRect();
+    const a = from.getBoundingClientRect();
+    const b = to.getBoundingClientRect();
+    const w = parseFloat(card.style.width) || 50;
+    const hh = parseFloat(card.style.height) || 72;
+    card.classList.add('flying');
+    card.style.left = `${a.left - host.left + a.width / 2 - w / 2}px`;
+    card.style.top = `${a.top - host.top + a.height / 2 - hh / 2}px`;
+    this.layer.append(card);
+    const dx = b.left + b.width / 2 - (a.left + a.width / 2);
+    const dy = b.top + b.height / 2 - (a.top + a.height / 2);
+    const anim = card.animate(
+      [{ transform: 'translate(0,0) rotate(0)' }, { transform: `translate(${dx}px, ${dy}px) rotate(${(Math.random() - 0.5) * 16}deg)` }],
+      { duration: ms, easing: 'cubic-bezier(.2,.7,.3,1)' },
+    );
+    await anim.finished.catch(() => undefined);
+    card.remove();
+  }
+
+  private async toast(text: string, color: Color | null, ms: number): Promise<void> {
+    const t = h('div', { class: `toast${color ? ` c-${color}` : ''}` }, text);
+    this.layer.append(t);
+    await sleep(ms);
+    t.remove();
+  }
+
+  private bubble(seat: number, text: string): void {
+    const anchor = seat === 0 ? this.quackBtn : (this.el.querySelector(`.who-${seat}`) as HTMLElement);
+    const host = this.el.getBoundingClientRect();
+    const r = anchor.getBoundingClientRect();
+    const b = h('div', { class: 'bubble' }, text);
+    b.style.left = `${r.left - host.left + r.width / 2}px`;
+    b.style.top = `${r.top - host.top - 8}px`;
+    this.layer.append(b);
+    setTimeout(() => b.remove(), 1200);
+  }
+}
