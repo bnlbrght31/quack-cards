@@ -792,7 +792,11 @@ button {
 .lv-easy { background: #e3f6e6; color: #1f5d2c; }
 .lv-medium { background: #fff4cc; color: #6b5300; }
 .lv-hard { background: #ffe1dc; color: #8a2318; }
-.level-coins { font-size: 17px; }
+.level-coins { font-size: 16px; white-space: nowrap; }
+@media (max-width: 360px) {
+  .level-btn { gap: 8px; padding: 10px; }
+  .level-coins { font-size: 14px; }
+}
 .face-grid.big { gap: 12px; }
 
 .result { justify-content: center; }
@@ -842,7 +846,7 @@ button {
 .board-list { width: min(440px, 100%); display: flex; flex-direction: column; gap: 8px; }
 .board-row {
   display: grid;
-  grid-template-columns: 34px auto 1fr auto auto;
+  grid-template-columns: 30px auto minmax(0, 1fr) auto;
   align-items: center;
   gap: 10px;
   background: #fff;
@@ -853,9 +857,10 @@ button {
 }
 .board-row.me { outline: 3px solid var(--sun); }
 .board-rank { font-size: 22px; text-align: center; }
+.board-who { display: flex; flex-direction: column; min-width: 0; }
 .board-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .board-wins { font-size: 12px; color: #607d8b; }
-.board-coins { font-size: 17px; }
+.board-coins { font-size: 17px; white-space: nowrap; }
 
 .grown h3 { margin: 0; font-size: 17px; }
 .grown p { margin: 0; font-size: 14px; line-height: 1.4; }

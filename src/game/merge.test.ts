@@ -13,16 +13,16 @@ describe('mergeSaves', () => {
   it('merge: union owned, max per-device earned', () => {
     let a = device('dev-a');
     let b = device('dev-b');
-    for (let i = 0; i < 3; i++) a = award(a, 'p1', 'hard'); // 60 on a
-    b = award(b, 'p1', 'medium'); // 10 on b
+    for (let i = 0; i < 3; i++) a = award(a, 'p1', 'hard'); // 30,000 on a
+    b = award(b, 'p1', 'medium'); // 5,000 on b
     a = buy(a, 'p1', 'back-mono', T2) as SaveData;
-    b = buy({ ...b, players: b.players.map((p) => ({ ...p, earned: { ...p.earned, 'dev-b': 30 } })) }, 'p1', 'back-cow', T2) as SaveData;
+    b = buy({ ...b, players: b.players.map((p) => ({ ...p, earned: { ...p.earned, 'dev-b': 20000 } })) }, 'p1', 'back-cow', T2) as SaveData;
     const m = mergeSaves(a, b);
     const p = m.players[0];
-    expect(p.earned).toEqual({ 'dev-a': 60, 'dev-b': 30 });
-    expect(lifetimeCoins(p)).toBe(90);
+    expect(p.earned).toEqual({ 'dev-a': 30000, 'dev-b': 20000 });
+    expect(lifetimeCoins(p)).toBe(50000);
     expect(Object.keys(p.owned).sort()).toEqual(['back-captain', 'back-cow', 'back-mono', 'table-felt']);
-    expect(balance(p)).toBe(90 - 50);
+    expect(balance(p)).toBe(50000 - 30000);
     expect(m.deviceId).toBe('dev-a');
   });
 
@@ -30,11 +30,11 @@ describe('mergeSaves', () => {
     let a = device('dev-a');
     let b = device('dev-b');
     a = award(award(a, 'p1', 'hard'), 'p1', 'hard');
-    b = { ...b, players: b.players.map((p) => ({ ...p, earned: { 'dev-a': 40 } })) };
+    b = { ...b, players: b.players.map((p) => ({ ...p, earned: { 'dev-a': 20000 } })) };
     a = buy(a, 'p1', 'back-cow', T1) as SaveData;
     b = buy(b, 'p1', 'back-cow', T2) as SaveData;
     const p = mergeSaves(a, b).players[0];
-    expect(balance(p)).toBe(15);
+    expect(balance(p)).toBe(5000);
     expect(p.owned['back-cow']).toBe(T1);
   });
 

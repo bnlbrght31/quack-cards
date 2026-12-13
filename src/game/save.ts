@@ -13,7 +13,10 @@ export const SAVE_VERSION = 1;
 export const MAX_PLAYERS = 5;
 export const MAX_NAME_LENGTH = 12;
 
-export const COINS: Record<Difficulty, number> = { easy: 5, medium: 10, hard: 20 };
+export const COINS: Record<Difficulty, number> = { easy: 1000, medium: 5000, hard: 10000 };
+
+/** A coin amount the way kids read it: 10,000. */
+export const fmtCoins = (n: number): string => n.toLocaleString('en-US');
 
 export interface Player {
   id: string;

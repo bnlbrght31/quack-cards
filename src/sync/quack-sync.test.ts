@@ -90,7 +90,7 @@ describe('QuackSync', () => {
     await sync.link(CODE);
     const ava = store.data.players.find((p) => p.id === 'p-a');
     expect(ava).toBeDefined();
-    expect(lifetimeCoins(ava!)).toBe(20);
+    expect(lifetimeCoins(ava!)).toBe(10000);
     expect(store.data.players).toHaveLength(2);
   });
 
@@ -134,7 +134,7 @@ describe('QuackSync', () => {
     const ben = doc.players.find((p) => p.id === 'p-b')!;
     const ava = doc.players.find((p) => p.id === 'p-a')!;
     expect(ben.earned['dev-other']).toBe(10);
-    expect(Object.values(ava.earned).reduce((x, y) => x + y, 0)).toBe(20);
+    expect(Object.values(ava.earned).reduce((x, y) => x + y, 0)).toBe(10000);
     expect(lifetimeCoins(a.store.data.players.find((p) => p.id === 'p-b')!)).toBe(10);
   });
 
@@ -150,7 +150,7 @@ describe('QuackSync', () => {
     await b.sync.syncNow();
     await a.sync.syncNow();
     const coins = (st: SaveStore) => st.data.players.map((p) => [p.id, lifetimeCoins(p)]).sort();
-    expect(coins(a.store)).toEqual([['p-a', 5], ['p-b', 20]]);
+    expect(coins(a.store)).toEqual([['p-a', 1000], ['p-b', 10000]]);
     expect(coins(b.store)).toEqual(coins(a.store));
   });
 

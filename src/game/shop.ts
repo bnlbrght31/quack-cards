@@ -10,8 +10,8 @@ export interface ShopItem {
   friend?: FriendId;
 }
 
-export const BACK_PRICE = 25;
-export const TABLE_PRICE = 50;
+export const BACK_PRICE = 15000;
+export const TABLE_PRICE = 30000;
 export const FREE_BACK = 'back-captain';
 export const FREE_TABLE = 'table-felt';
 

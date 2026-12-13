@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { newGame } from '../engine/game';
 import {
   COINS,
+  fmtCoins,
   addPlayer,
   award,
   balance,
@@ -42,35 +43,41 @@ describe('players', () => {
 });
 
 describe('coins', () => {
-  it('award adds 5/10/20 for a win', () => {
-    expect(COINS).toEqual({ easy: 5, medium: 10, hard: 20 });
+  it('award adds 1,000/5,000/10,000 for a win', () => {
+    expect(COINS).toEqual({ easy: 1000, medium: 5000, hard: 10000 });
     let s = withKid();
     s = award(s, 'p1', 'easy');
     s = award(s, 'p1', 'medium');
     s = award(s, 'p1', 'hard');
     const p = s.players[0];
-    expect(lifetimeCoins(p)).toBe(35);
+    expect(lifetimeCoins(p)).toBe(16000);
     expect(totalWins(p)).toBe(3);
-    expect(p.earned).toEqual({ 'dev-a': 35 });
+    expect(p.earned).toEqual({ 'dev-a': 16000 });
   });
 
   it('buy subtracts price and refuses when short or owned', () => {
     let s = withKid();
     expect(buy(s, 'p1', 'back-cow', NOW)).toBeNull(); // 0 coins
-    for (let i = 0; i < 2; i++) s = award(s, 'p1', 'hard'); // 40
+    for (let i = 0; i < 2; i++) s = award(s, 'p1', 'hard'); // 20,000
     const bought = buy(s, 'p1', 'back-cow', NOW) as SaveData;
     expect(bought).not.toBeNull();
-    expect(balance(bought.players[0])).toBe(40 - 25);
-    expect(lifetimeCoins(bought.players[0])).toBe(40);
+    expect(balance(bought.players[0])).toBe(20000 - 15000);
+    expect(lifetimeCoins(bought.players[0])).toBe(20000);
     expect(buy(bought, 'p1', 'back-cow', NOW)).toBeNull(); // owned
-    expect(buy(bought, 'p1', 'table-beach', NOW)).toBeNull(); // 15 < 50
+    expect(buy(bought, 'p1', 'table-beach', NOW)).toBeNull(); // 5,000 < 30,000
   });
 
-  it('prices: backs 25, tables 50, free starters', () => {
+  it('prices: backs 15,000, tables 30,000, free starters', () => {
     expect(priceOf('back-captain')).toBe(0);
     expect(priceOf('table-felt')).toBe(0);
     expect(SHOP.filter((i) => i.kind === 'back')).toHaveLength(6);
-    for (const i of SHOP) if (i.price > 0) expect(i.price).toBe(i.kind === 'back' ? 25 : 50);
+    for (const i of SHOP) if (i.price > 0) expect(i.price).toBe(i.kind === 'back' ? 15000 : 30000);
+  });
+
+  it('coin amounts read with commas', () => {
+    expect(fmtCoins(0)).toBe('0');
+    expect(fmtCoins(1000)).toBe('1,000');
+    expect(fmtCoins(125000)).toBe('125,000');
   });
 
   it('equip only what is owned', () => {

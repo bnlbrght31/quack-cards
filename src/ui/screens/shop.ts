@@ -1,6 +1,6 @@
 // The shop: card backs and tables, bought with coins, then tapped to use.
 import { SHOP, type ShopItem } from '../../game/shop';
-import { balance, type Player } from '../../game/save';
+import { balance, fmtCoins, type Player } from '../../game/save';
 import { cardBack } from '../card-view';
 import { h, type Screen } from '../dom';
 import { tableClass } from '../themes';
@@ -48,7 +48,7 @@ export function shopScreen(nav: ShopNav, tab: 'back' | 'table' = 'back'): Screen
               nav.sound('nope');
               return;
             }
-            confirmBox(root, `Buy ${item.name}?`, `It costs ${item.price} coins.`, `Buy for ${item.price} 🪙`, () => {
+            confirmBox(root, `Buy ${item.name}?`, `It costs ${fmtCoins(item.price)} coins.`, `Buy for ${fmtCoins(item.price)} 🪙`, () => {
               if (nav.buy(item.id)) {
                 nav.sound('buy');
                 nav.equip(item.id);
@@ -57,7 +57,7 @@ export function shopScreen(nav: ShopNav, tab: 'back' | 'table' = 'back'): Screen
             });
           },
         },
-        `🪙 ${item.price}`,
+        `🪙 ${fmtCoins(item.price)}`,
       );
     }
     return h('div', { class: `shop-tile${using ? ' using' : ''}` }, preview, h('div', { class: 'shop-name' }, item.name), action);

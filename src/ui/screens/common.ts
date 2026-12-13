@@ -1,6 +1,6 @@
 // Bits every menu screen shares.
 import { FRIEND_NAMES, type FriendId } from '../../engine/cards';
-import { balance, type Player } from '../../game/save';
+import { balance, fmtCoins, type Player } from '../../game/save';
 import { faceUrl } from '../card-view';
 import { h } from '../dom';
 
@@ -20,7 +20,7 @@ export function header(onBack: (() => void) | null, title: string, right: HTMLEl
 }
 
 export function coinPill(p: Player): HTMLElement {
-  return h('div', { class: 'coin-pill', 'aria-label': `${balance(p)} coins` }, '🪙 ', String(balance(p)));
+  return h('div', { class: 'coin-pill', 'aria-label': `${fmtCoins(balance(p))} coins` }, '🪙 ', fmtCoins(balance(p)));
 }
 
 export function friendFace(f: FriendId, size: number, mood: '' | 'happy' | 'cry' = ''): HTMLElement {

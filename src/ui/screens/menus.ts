@@ -1,7 +1,7 @@
 // Who's playing, new player, home, new game and the result screen.
 import { FRIENDS, FRIEND_NAMES, type FriendId } from '../../engine/cards';
 import type { Difficulty } from '../../engine/game';
-import { COINS, MAX_NAME_LENGTH, balance, type Player, type SavedGame } from '../../game/save';
+import { COINS, MAX_NAME_LENGTH, balance, fmtCoins, type Player, type SavedGame } from '../../game/save';
 import { h, type Screen } from '../dom';
 import { coinPill, friendFace, header, holdButton, page } from './common';
 
@@ -123,7 +123,7 @@ export function newGameScreen(nav: MenuNav): Screen {
             { class: `level-btn lv-${l.d}`, onclick: () => ((chosen = l.d), showTeammates()) },
             friendFace(l.face, 52),
             h('span', { class: 'level-name' }, l.label),
-            h('span', { class: 'level-coins' }, `+${COINS[l.d]} 🪙`),
+            h('span', { class: 'level-coins' }, `+${fmtCoins(COINS[l.d])} 🪙`),
           ),
         ),
       ),
@@ -151,14 +151,14 @@ export function resultScreen(nav: MenuNav, g: SavedGame, won: boolean, coins: nu
   const faces = won
     ? h('div', { class: 'result-faces' }, friendFace(me.avatar, 84, 'happy'), friendFace(g.teammate, 84, 'happy'))
     : h('div', { class: 'result-faces' }, friendFace(g.opponents[0], 72, 'happy'), friendFace(g.opponents[1], 72, 'happy'));
-  const count = h('span', {}, String(balance(me) - coins));
+  const count = h('span', {}, fmtCoins(balance(me) - coins));
   const el = page(
     `result ${won ? 'won' : 'lost'}`,
     null,
     h('div', { class: 'result-title' }, won ? 'Your team wins!' : 'So close!'),
     faces,
     won
-      ? h('div', { class: 'result-coins' }, h('div', { class: 'earned' }, `+${coins} 🪙`), h('div', { class: 'coin-pill' }, '🪙 ', count))
+      ? h('div', { class: 'result-coins' }, h('div', { class: 'earned' }, `+${fmtCoins(coins)} 🪙`), h('div', { class: 'coin-pill' }, '🪙 ', count))
       : h('div', { class: 'menu-sub' }, `${FRIEND_NAMES[g.opponents[0]]} and ${FRIEND_NAMES[g.opponents[1]]} won this one. Try again!`),
     h('div', { class: 'home-buttons' }, h('button', { class: 'big-btn', onclick: again }, 'Play again'), h('button', { class: 'big-btn alt', onclick: () => nav.showHome() }, 'Home')),
   );
@@ -168,7 +168,7 @@ export function resultScreen(nav: MenuNav, g: SavedGame, won: boolean, coins: nu
     const t0 = performance.now();
     const step = (t: number) => {
       const k = Math.min(1, (t - t0 - 400) / 900);
-      count.textContent = String(start + Math.max(0, Math.round(coins * k)));
+      count.textContent = fmtCoins(start + Math.max(0, Math.round(coins * k)));
       if (k < 1 && el.isConnected !== false) requestAnimationFrame(step);
     };
     requestAnimationFrame(step);
