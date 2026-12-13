@@ -1,0 +1,104 @@
+import { describe, expect, it } from 'vitest';
+import { newGame } from '../engine/game';
+import {
+  COINS,
+  addPlayer,
+  award,
+  balance,
+  buy,
+  emptySave,
+  equip,
+  lifetimeCoins,
+  parseGame,
+  parseSave,
+  removePlayer,
+  serializeGame,
+  serializeSave,
+  totalWins,
+  type SaveData,
+} from './save';
+import { SHOP, priceOf } from './shop';
+
+const NOW = '2026-12-13T12:00:00.000Z';
+
+function withKid(): SaveData {
+  return addPlayer({ ...emptySave(), deviceId: 'dev-a' }, 'Sam', 'cow', NOW, 'p1');
+}
+
+describe('players', () => {
+  it('a new player owns the free back and table and has them equipped', () => {
+    const p = withKid().players[0];
+    expect(p).toMatchObject({ id: 'p1', name: 'Sam', avatar: 'cow' });
+    expect(Object.keys(p.owned).sort()).toEqual(['back-captain', 'table-felt']);
+    expect(p.equipped).toMatchObject({ back: 'back-captain', table: 'table-felt' });
+    expect(balance(p)).toBe(0);
+  });
+
+  it('removing a player remembers the deletion', () => {
+    const s = removePlayer(withKid(), 'p1', NOW);
+    expect(s.players).toHaveLength(0);
+    expect(s.deleted.p1).toBe(NOW);
+  });
+});
+
+describe('coins', () => {
+  it('award adds 5/10/20 for a win', () => {
+    expect(COINS).toEqual({ easy: 5, medium: 10, hard: 20 });
+    let s = withKid();
+    s = award(s, 'p1', 'easy');
+    s = award(s, 'p1', 'medium');
+    s = award(s, 'p1', 'hard');
+    const p = s.players[0];
+    expect(lifetimeCoins(p)).toBe(35);
+    expect(totalWins(p)).toBe(3);
+    expect(p.earned).toEqual({ 'dev-a': 35 });
+  });
+
+  it('buy subtracts price and refuses when short or owned', () => {
+    let s = withKid();
+    expect(buy(s, 'p1', 'back-cow', NOW)).toBeNull(); // 0 coins
+    for (let i = 0; i < 2; i++) s = award(s, 'p1', 'hard'); // 40
+    const bought = buy(s, 'p1', 'back-cow', NOW) as SaveData;
+    expect(bought).not.toBeNull();
+    expect(balance(bought.players[0])).toBe(40 - 25);
+    expect(lifetimeCoins(bought.players[0])).toBe(40);
+    expect(buy(bought, 'p1', 'back-cow', NOW)).toBeNull(); // owned
+    expect(buy(bought, 'p1', 'table-beach', NOW)).toBeNull(); // 15 < 50
+  });
+
+  it('prices: backs 25, tables 50, free starters', () => {
+    expect(priceOf('back-captain')).toBe(0);
+    expect(priceOf('table-felt')).toBe(0);
+    expect(SHOP.filter((i) => i.kind === 'back')).toHaveLength(6);
+    for (const i of SHOP) if (i.price > 0) expect(i.price).toBe(i.kind === 'back' ? 25 : 50);
+  });
+
+  it('equip only what is owned', () => {
+    const s = withKid();
+    expect(equip(s, 'p1', 'back-cow', NOW)).toBe(s);
+    const e = equip(s, 'p1', 'table-felt', NOW);
+    expect(e.players[0].equipped.table).toBe('table-felt');
+  });
+});
+
+describe('saved games', () => {
+  it('game round-trips through serializeGame/parseGame', () => {
+    const g = { state: newGame(42), difficulty: 'hard' as const, teammate: 'mono' as const, opponents: ['cow', 'bull'] as ['cow', 'bull'] };
+    expect(parseGame(serializeGame(g))).toEqual(g);
+    expect(parseGame('nope')).toBeNull();
+    expect(parseGame(JSON.stringify({ state: {} }))).toBeNull();
+  });
+});
+
+describe('parseSave', () => {
+  it('parseSave tolerates junk → fresh save', () => {
+    expect(parseSave(null).players).toEqual([]);
+    expect(parseSave('{{{').players).toEqual([]);
+    expect(parseSave('{"players": 7}').players).toEqual([]);
+  });
+
+  it('round-trips', () => {
+    const s = award(withKid(), 'p1', 'easy');
+    expect(parseSave(serializeSave(s)).players).toEqual(s.players);
+  });
+});
