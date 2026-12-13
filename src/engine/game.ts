@@ -22,8 +22,8 @@ export interface GameState {
   /** Stacked draw total waiting for the seat to move (0 = none). */
   pending: number;
   pendingKind: 'draw2' | 'wild4' | null;
-  /** The last Draw 4 of the pending stack, and whether its player held the color in play. */
-  lastWild4: { seat: number; guilty: boolean } | null;
+  /** The last Draw 4 of the pending stack: who, the color in play before it, and whether they held that color. */
+  lastWild4: { seat: number; guilty: boolean; color: Color } | null;
   /** The card just drawn this turn, which may be played; "keep" ends the turn instead. */
   drawn: number | null;
   /** Seat has called Quack! since it last drew. */
@@ -228,7 +228,7 @@ export function apply(state: GameState, action: Action): { state: GameState; eve
         s.pendingKind = played.kind;
         if (played.kind === 'wild4') {
           const guilty = s.hands[seat].some((c) => c.color === colorBefore);
-          s.lastWild4 = { seat, guilty };
+          s.lastWild4 = { seat, guilty, color: colorBefore };
         }
         passTurn(s, nextSeat(s), events);
       } else if (played.kind === 'skip') {
@@ -272,7 +272,7 @@ export function apply(state: GameState, action: Action): { state: GameState; eve
 
     case 'challenge': {
       if (!canChallenge(s, seat)) illegal('nothing to challenge');
-      const { seat: target, guilty } = s.lastWild4 as { seat: number; guilty: boolean };
+      const { seat: target, guilty } = s.lastWild4 as { seat: number; guilty: boolean; color: Color };
       const total = s.pending;
       clearStack(s);
       if (guilty) {

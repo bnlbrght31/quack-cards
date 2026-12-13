@@ -66,7 +66,7 @@ describe('legal plays', () => {
 
   it('draw2 cannot go on wild4', () => {
     const d2 = act('red', 'draw2'), w4 = wild4();
-    const s = table({ pending: 4, pendingKind: 'wild4', lastWild4: { seat: 3, guilty: false }, hands: [[d2, w4], [], [], []] });
+    const s = table({ pending: 4, pendingKind: 'wild4', lastWild4: { seat: 3, guilty: false, color: 'red' }, hands: [[d2, w4], [], [], []] });
     expect(ids(legalPlays(s, 0))).toEqual(ids([w4]));
   });
 });
