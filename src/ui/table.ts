@@ -173,7 +173,7 @@ export class Table implements Screen {
     const playable = new Set(mine ? legalPlays(s, 0).map((c) => c.id) : []);
 
     // Leave room for the outer cards' tilt so the fan never pokes off the screen.
-    const handWidth = (this.fanEls[0].clientWidth || this.el.clientWidth) - Math.round(z.lg * 0.5);
+    const handWidth = (this.fanEls[0].clientWidth || this.el.clientWidth) - z.lg;
     this.renderFan(0, s.hands[0], { w: z.lg, faceUp: true, playable, mine, width: handWidth });
     this.renderFan(2, s.hands[2], { w: z.md, faceUp: true, width: Math.min(this.el.clientWidth * 0.7, 300) });
     for (const seat of [1, 3]) {
