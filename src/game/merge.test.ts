@@ -75,3 +75,30 @@ describe('mergeSaves', () => {
     expect(part.players).toBeDefined();
   });
 });
+
+describe('merging the collection and daily race', () => {
+  const with_ = (s: SaveData, extra: Partial<SaveData['players'][number]>): SaveData => ({ ...s, players: s.players.map((p) => ({ ...p, ...extra })) });
+
+  it('daily coins: larger per device per day; crowns: union', () => {
+    const a = with_(device('dev-a'), { daily: { '2026-12-13': { 'dev-a': 5000 } }, crowns: { '2026-12-12': T2 } });
+    const b = with_(device('dev-b'), { daily: { '2026-12-13': { 'dev-a': 1000, 'dev-b': 10000 }, '2026-12-14': { 'dev-b': 1000 } }, crowns: { '2026-12-12': T1, '2026-12-11': T1 } });
+    const p = mergeSaves(a, b).players[0];
+    expect(p.daily).toEqual({ '2026-12-13': { 'dev-a': 5000, 'dev-b': 10000 }, '2026-12-14': { 'dev-b': 1000 } });
+    expect(p.crowns).toEqual({ '2026-12-11': T1, '2026-12-12': T1 });
+  });
+
+  it('daily coins older than two weeks before the newest day are dropped in a merge', () => {
+    const a = with_(device('dev-a'), { daily: { '2026-11-01': { 'dev-a': 5000 } } });
+    const b = with_(device('dev-b'), { daily: { '2026-12-13': { 'dev-b': 1000 } } });
+    expect(Object.keys(mergeSaves(a, b).players[0].daily)).toEqual(['2026-12-13']);
+    expect(Object.keys(mergeSaves(b, a).players[0].daily)).toEqual(['2026-12-13']);
+  });
+
+  it('packs: union; the same pack opened on two devices keeps the earlier opening', () => {
+    const a = with_(device('dev-a'), { packs: { r1: { at: T2, cards: ['c01'] }, r2: { at: T1, cards: ['c02'] } } });
+    const b = with_(device('dev-b'), { packs: { r1: { at: T1, cards: ['c03'] } } });
+    for (const p of [mergeSaves(a, b).players[0], mergeSaves(b, a).players[0]]) {
+      expect(p.packs).toEqual({ r1: { at: T1, cards: ['c03'] }, r2: { at: T1, cards: ['c02'] } });
+    }
+  });
+});

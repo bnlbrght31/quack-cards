@@ -6,7 +6,11 @@
 //   name, avatar   whichever was edited last
 //   equipped       whichever was changed last
 //   deleted        remembered; a deleted player never comes back
-import { parsePlayer, type Player, type SaveData } from './save';
+//   daily          per day, per-device counters: the larger of each (days over two weeks old drop)
+//   crowns         union; the earlier time wins
+//   packs          union; a pack opened on two devices keeps the earlier opening
+import { keepRecent } from './days';
+import { parsePlayer, type OpenedPack, type Player, type SaveData } from './save';
 
 function maxEach(a: Record<string, number>, b: Record<string, number>): Record<string, number> {
   const out = { ...a };
@@ -17,6 +21,23 @@ function maxEach(a: Record<string, number>, b: Record<string, number>): Record<s
 function earliestEach(a: Record<string, string>, b: Record<string, string>): Record<string, string> {
   const out = { ...a };
   for (const [k, v] of Object.entries(b)) out[k] = out[k] && out[k] < v ? out[k] : v;
+  return out;
+}
+
+function mergeDaily(a: Player['daily'], b: Player['daily']): Player['daily'] {
+  const out: Player['daily'] = { ...a };
+  for (const [day, v] of Object.entries(b)) out[day] = maxEach(out[day] ?? {}, v);
+  const days = Object.keys(out).sort();
+  return days.length ? keepRecent(out, days[days.length - 1]) : out;
+}
+
+function mergePacks(a: Record<string, OpenedPack>, b: Record<string, OpenedPack>): Record<string, OpenedPack> {
+  const out = { ...a };
+  for (const [id, v] of Object.entries(b)) {
+    const have = out[id];
+    const key = (p: OpenedPack) => `${p.at}|${JSON.stringify(p.cards)}`;
+    if (!have || key(v) < key(have)) out[id] = v;
+  }
   return out;
 }
 
@@ -32,6 +53,9 @@ export function mergePlayer(a: Player, b: Player): Player {
     wins: maxEach(a.wins, b.wins),
     owned: earliestEach(a.owned, b.owned),
     equipped: { ...dressed.equipped },
+    daily: mergeDaily(a.daily, b.daily),
+    crowns: earliestEach(a.crowns, b.crowns),
+    packs: mergePacks(a.packs, b.packs),
   };
 }
 

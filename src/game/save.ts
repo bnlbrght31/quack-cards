@@ -7,6 +7,8 @@
 // therefore costs once, and no coins can be lost in a merge.
 import { FRIENDS, type FriendId } from '../engine/cards';
 import type { Difficulty, GameState } from '../engine/game';
+import list from './card-list.json';
+import { dayKey, keepRecent } from './days';
 import { FREE_BACK, FREE_TABLE, priceOf, shopItem } from './shop';
 
 export const SAVE_VERSION = 1;
@@ -14,6 +16,9 @@ export const MAX_PLAYERS = 5;
 export const MAX_NAME_LENGTH = 12;
 
 export const COINS: Record<Difficulty, number> = { easy: 1000, medium: 5000, hard: 10000 };
+
+/** Coins for winning a day's race (daily.ts), on top of a gold pack. */
+export const DAILY_PRIZE = 10000;
 
 /** A coin amount the way kids read it: 10,000. */
 export const fmtCoins = (n: number): string => n.toLocaleString('en-US');
@@ -31,6 +36,17 @@ export interface Player {
   /** Item id → when it was first bought. */
   owned: Record<string, string>;
   equipped: { back: string; table: string; at: string };
+  /** Coins won from games each day ('YYYY-MM-DD' on the winning device), by device id. */
+  daily: Record<string, Record<string, number>>;
+  /** Days this player won the daily race → when the crown was given. */
+  crowns: Record<string, string>;
+  /** Opened card packs, by pack id (collection.ts). */
+  packs: Record<string, OpenedPack>;
+}
+
+export interface OpenedPack {
+  at: string;
+  cards: string[];
 }
 
 export interface SavedGame {
@@ -57,7 +73,7 @@ export function emptySave(): SaveData {
 
 const sum = (r: Record<string, number>): number => Object.values(r).reduce((a, b) => a + b, 0);
 
-export const lifetimeCoins = (p: Player): number => sum(p.earned);
+export const lifetimeCoins = (p: Player): number => sum(p.earned) + DAILY_PRIZE * Object.keys(p.crowns).length;
 export const totalWins = (p: Player): number => sum(p.wins);
 export const spent = (p: Player): number => Object.keys(p.owned).reduce((a, id) => a + priceOf(id), 0);
 export const balance = (p: Player): number => Math.max(0, lifetimeCoins(p) - spent(p));
@@ -78,6 +94,9 @@ export function newPlayer(id: string, name: string, avatar: FriendId, now: strin
     wins: {},
     owned: { [FREE_BACK]: now, [FREE_TABLE]: now },
     equipped: { back: FREE_BACK, table: FREE_TABLE, at: now },
+    daily: {},
+    crowns: {},
+    packs: {},
   };
 }
 
@@ -96,14 +115,18 @@ export function removePlayer(save: SaveData, id: string, now: string): SaveData 
   return { ...save, players: save.players.filter((p) => p.id !== id), deleted: { ...save.deleted, [id]: now }, games };
 }
 
-/** A win: the difficulty's coins and one win, counted on this device. */
-export function award(save: SaveData, id: string, d: Difficulty): SaveData {
+/** A win: the difficulty's coins and one win, counted on this device (and toward `day`'s race). */
+export function award(save: SaveData, id: string, d: Difficulty, day: string = dayKey(new Date())): SaveData {
   const dev = deviceKey(save);
-  return updatePlayer(save, id, (p) => ({
-    ...p,
-    earned: { ...p.earned, [dev]: (p.earned[dev] ?? 0) + COINS[d] },
-    wins: { ...p.wins, [dev]: (p.wins[dev] ?? 0) + 1 },
-  }));
+  return updatePlayer(save, id, (p) => {
+    const today = p.daily[day] ?? {};
+    return {
+      ...p,
+      earned: { ...p.earned, [dev]: (p.earned[dev] ?? 0) + COINS[d] },
+      wins: { ...p.wins, [dev]: (p.wins[dev] ?? 0) + 1 },
+      daily: keepRecent({ ...p.daily, [day]: { ...today, [dev]: (today[dev] ?? 0) + COINS[d] } }, day),
+    };
+  });
 }
 
 /** Buy an item, or null when it's unknown, already owned or too expensive. */
@@ -149,6 +172,24 @@ function numbers(x: unknown): Record<string, number> {
   return out;
 }
 
+const CARD_IDS = new Set(list.map((c) => c.id));
+
+function packs(x: unknown): Record<string, OpenedPack> {
+  const out: Record<string, OpenedPack> = {};
+  if (!isObj(x)) return out;
+  for (const [id, v] of Object.entries(x)) {
+    if (!isObj(v) || typeof v.at !== 'string' || !Array.isArray(v.cards)) continue;
+    out[id] = { at: v.at, cards: v.cards.filter((c): c is string => typeof c === 'string' && CARD_IDS.has(c)) };
+  }
+  return out;
+}
+
+function byDay(x: unknown): Record<string, Record<string, number>> {
+  const out: Record<string, Record<string, number>> = {};
+  if (isObj(x)) for (const [day, v] of Object.entries(x)) if (/^\d{4}-\d{2}-\d{2}$/.test(day) && isObj(v)) out[day] = numbers(v);
+  return out;
+}
+
 function strings(x: unknown): Record<string, string> {
   const out: Record<string, string> = {};
   if (isObj(x)) for (const [k, v] of Object.entries(x)) if (typeof v === 'string') out[k] = v;
@@ -175,6 +216,9 @@ export function parsePlayer(x: unknown): Player | null {
       table: typeof eq.table === 'string' && owned[eq.table] ? eq.table : FREE_TABLE,
       at: typeof eq.at === 'string' ? eq.at : at,
     },
+    daily: byDay(x.daily),
+    crowns: Object.fromEntries(Object.entries(strings(x.crowns)).filter(([day]) => /^\d{4}-\d{2}-\d{2}$/.test(day))),
+    packs: packs(x.packs),
   };
 }
 

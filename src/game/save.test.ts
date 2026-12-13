@@ -98,6 +98,22 @@ describe('saved games', () => {
 });
 
 describe('parseSave', () => {
+  it('an old save without the collection loads with empty packs, crowns and daily coins', () => {
+    const old = { version: 1, deviceId: 'd', deleted: {}, games: {}, players: [{ id: 'p1', name: 'Sam', avatar: 'cow', editedAt: NOW, earned: { d: 5 }, wins: { d: 1 }, owned: {}, equipped: {} }] };
+    const p = parseSave(JSON.stringify(old)).players[0];
+    expect(p.packs).toEqual({});
+    expect(p.crowns).toEqual({});
+    expect(p.daily).toEqual({});
+  });
+
+  it('keeps good packs, drops bad ones and unknown cards', () => {
+    const raw = { players: [{ id: 'p1', name: 'Sam', avatar: 'cow', packs: { r1: { at: NOW, cards: ['c01', 'zzz', 7] }, r2: 'junk', r3: { cards: [] } }, crowns: { '2026-12-12': NOW, bad: 3 }, daily: { '2026-12-12': { d: 1000, e: -4 }, x: 'no' } }] };
+    const p = parseSave(JSON.stringify(raw)).players[0];
+    expect(p.packs).toEqual({ r1: { at: NOW, cards: ['c01'] } });
+    expect(p.crowns).toEqual({ '2026-12-12': NOW });
+    expect(p.daily).toEqual({ '2026-12-12': { d: 1000 } });
+  });
+
   it('parseSave tolerates junk → fresh save', () => {
     expect(parseSave(null).players).toEqual([]);
     expect(parseSave('{{{').players).toEqual([]);
