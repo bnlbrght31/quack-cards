@@ -28,6 +28,9 @@ node tools/render-icons.mjs   # redraw the Home Screen icons (macOS + Chrome)
 | Shop items and prices | `src/game/shop.ts` |
 | Quack! grace window per difficulty | `QUACK_GRACE_MS` in `src/ui/table.ts` |
 | Table themes and card backs | `src/ui/themes.ts`, `src/style.css` |
+| Pack size, new cards per pack, gold chance, wins per pack | `src/game/collection.ts` |
+| Daily race prize (coins) | `DAILY_PRIZE` in `src/game/save.ts`; settling rules in `src/game/daily.ts` |
+| Collection cards (names, which frame of which episode) | `src/game/card-list.json`, then `/opt/homebrew/bin/python3 tools/render_cards.py --sheet` |
 
 ## Family leaderboard
 

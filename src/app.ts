@@ -1,15 +1,19 @@
 // The app: which screen is showing, the save, sound and family sync.
 import { FRIENDS, type FriendId } from './engine/cards';
 import { newGame, type Difficulty } from './engine/game';
-import { award, addPlayer, buy, equip, removePlayer, setGame, COINS, MAX_PLAYERS, type Player, type SavedGame } from './game/save';
-import { SaveStore, requestPersistentStorage } from './game/store';
+import { openPack } from './game/collection';
+import { dayKey, daysBefore, settleDays } from './game/daily';
+import { award, addPlayer, buy, equip, removePlayer, setGame, totalWins, COINS, MAX_PLAYERS, type Player, type SavedGame } from './game/save';
+import { SaveStore, localKeyValue, requestPersistentStorage } from './game/store';
 import { SYNC_URL } from './sync/config';
 import { QuackSync, httpApi } from './sync/quack-sync';
 import { Sfx } from './ui/audio';
 import type { Screen } from './ui/dom';
-import { boardScreen } from './ui/screens/board';
+import { binderScreen } from './ui/screens/binder';
+import { boardScreen, type BoardTab } from './ui/screens/board';
 import { grownupsScreen } from './ui/screens/grownups';
 import { homeScreen, newGameScreen, newPlayerScreen, profilesScreen, resultScreen, type MenuNav } from './ui/screens/menus';
+import { packScreen } from './ui/screens/pack';
 import { shopScreen } from './ui/screens/shop';
 import { Table } from './ui/table';
 
@@ -17,6 +21,9 @@ import { Table } from './ui/table';
 const MAX_LOCAL = MAX_PLAYERS;
 
 const now = () => new Date().toISOString();
+const SEEN_KEY = 'qk-crowns-seen';
+/** A crown older than this is old news on a newly linked device: no celebration. */
+const CELEBRATE_DAYS = 3;
 
 export class App implements MenuNav {
   store = new SaveStore();
@@ -33,11 +40,51 @@ export class App implements MenuNav {
 
   async start(): Promise<void> {
     requestPersistentStorage();
+    this.settle();
     this.showProfiles();
+    // Finished days are settled from the family's numbers once a sync has brought them in.
+    this.sync.subscribe((st) => {
+      if (st.kind === 'ok') this.settle();
+    });
     if (this.sync.code) void this.sync.syncNow();
     document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'visible' && this.sync.code) void this.sync.syncNow();
+      if (document.visibilityState !== 'visible') return;
+      this.settle();
+      if (this.sync.code) void this.sync.syncNow();
     });
+  }
+
+  /** Crown the winners of finished days (only from synced numbers when the family is linked). */
+  private settle(): void {
+    const st = this.sync.state.kind;
+    if (this.sync.code && st !== 'ok' && st !== 'waiting') return;
+    const today = dayKey(new Date());
+    const before = this.store.data;
+    const after = settleDays(before, today, now());
+    if (after !== before) this.store.update(() => after);
+  }
+
+  private seenCrowns(): Set<string> {
+    try {
+      const raw = JSON.parse(localKeyValue.get(SEEN_KEY) ?? '[]');
+      return new Set(Array.isArray(raw) ? raw.filter((x): x is string => typeof x === 'string') : []);
+    } catch {
+      return new Set();
+    }
+  }
+
+  unseenCrowns(): string[] {
+    const p = this.player();
+    const seen = this.seenCrowns();
+    const from = daysBefore(dayKey(new Date()), CELEBRATE_DAYS);
+    return Object.keys(p.crowns).filter((day) => day >= from && !seen.has(`${p.id}:${day}`)).sort();
+  }
+
+  markCrownsSeen(): void {
+    const p = this.player();
+    const seen = this.seenCrowns();
+    for (const day of Object.keys(p.crowns)) seen.add(`${p.id}:${day}`);
+    localKeyValue.set(SEEN_KEY, JSON.stringify([...seen].slice(-200)));
   }
 
   private show(screen: Screen): void {
@@ -95,7 +142,43 @@ export class App implements MenuNav {
 
   showHome(): void {
     if (!this.playerId || !this.players().some((p) => p.id === this.playerId)) return this.showProfiles();
+    this.settle();
     this.show(homeScreen(this));
+  }
+
+  showBinder(): void {
+    this.show(
+      binderScreen({
+        player: () => this.player(),
+        showHome: () => this.showHome(),
+        showPack: () => this.showPack(),
+        tap: () => this.sfx.select(),
+      }),
+    );
+  }
+
+  showPack(packId?: string): void {
+    this.show(
+      packScreen({
+        player: () => this.player(),
+        open: (packId) => {
+          const r = openPack(this.store.data, this.player().id, packId, now(), Math.random);
+          if (!r) return null;
+          this.store.update(() => r.save);
+          return r.cards;
+        },
+        showPack: () => this.showPack(),
+        showBinder: () => this.showBinder(),
+        showHome: () => this.showHome(),
+        sound: (kind) => {
+          if (kind === 'open') this.sfx.bubble();
+          else if (kind === 'flip') this.sfx.select();
+          else if (kind === 'new') this.sfx.pop(2);
+          else if (kind === 'gold') this.sfx.star(3);
+          else this.sfx.fanfare();
+        },
+      }, packId),
+    );
   }
 
   showNewGame(): void {
@@ -136,7 +219,8 @@ export class App implements MenuNav {
             const cleared = setGame(s, id, null);
             return won ? award(cleared, id, end.difficulty) : cleared;
           });
-          this.show(resultScreen(this, end, won, won ? COINS[end.difficulty] : 0, () => this.startGame(end.difficulty, end.teammate)));
+          const newPack = won && totalWins(this.player()) % 2 === 0;
+          this.show(resultScreen(this, end, won, won ? COINS[end.difficulty] : 0, () => this.startGame(end.difficulty, end.teammate), newPack));
         },
       }),
     );
@@ -160,18 +244,28 @@ export class App implements MenuNav {
   }
 
   showBoard(): void {
+    let tab: BoardTab = 'all';
     const render = () =>
       this.show(
-        boardScreen({
-          players: () => this.players(),
-          currentId: () => this.playerId,
-          linked: () => !!this.sync.code,
-          syncState: () => this.sync.state,
-          showHome: () => {
-            stop();
-            this.showHome();
+        boardScreen(
+          {
+            players: () => this.players(),
+            currentId: () => this.playerId,
+            linked: () => !!this.sync.code,
+            syncState: () => this.sync.state,
+            today: () => dayKey(new Date()),
+            showHome: () => {
+              stop();
+              this.showHome();
+            },
           },
-        }),
+          tab,
+          (t) => {
+            tab = t;
+            this.sfx.select();
+            render();
+          },
+        ),
       );
     // Redraw when a sync brings in the family's newest numbers.
     const stop = this.sync.subscribe((st) => {

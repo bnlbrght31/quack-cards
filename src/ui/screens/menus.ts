@@ -1,9 +1,10 @@
 // Who's playing, new player, home, new game and the result screen.
 import { FRIENDS, FRIEND_NAMES, type FriendId } from '../../engine/cards';
 import type { Difficulty } from '../../engine/game';
-import { COINS, MAX_NAME_LENGTH, balance, fmtCoins, type Player, type SavedGame } from '../../game/save';
+import { CARDS, cardCounts, unopenedPacks } from '../../game/collection';
+import { COINS, DAILY_PRIZE, MAX_NAME_LENGTH, balance, fmtCoins, type Player, type SavedGame } from '../../game/save';
 import { h, type Screen } from '../dom';
-import { coinPill, friendFace, header, holdButton, page } from './common';
+import { coinPill, friendFace, header, holdButton, page, playerFace } from './common';
 
 export interface MenuNav {
   players(): Player[];
@@ -21,6 +22,12 @@ export interface MenuNav {
   showShop(): void;
   showBoard(): void;
   showGrownups(): void;
+  showBinder(): void;
+  /** Open a pack: this one if given and waiting, else the next. */
+  showPack(packId?: string): void;
+  /** Days the current player won that this device hasn't celebrated yet. */
+  unseenCrowns(): string[];
+  markCrownsSeen(): void;
 }
 
 function logo(): HTMLElement {
@@ -39,7 +46,7 @@ export function profilesScreen(nav: MenuNav): Screen {
         'div',
         { class: 'player-grid' },
         ...players.map((p) =>
-          h('button', { class: 'player-btn', onclick: () => nav.choosePlayer(p.id) }, friendFace(p.avatar, 72), h('span', { class: 'player-name' }, p.name)),
+          h('button', { class: 'player-btn', onclick: () => nav.choosePlayer(p.id) }, playerFace(p, 72), h('span', { class: 'player-name' }, p.name)),
         ),
         nav.canAddPlayer() ? h('button', { class: 'player-btn add', onclick: () => nav.showNewPlayer() }, h('span', { class: 'plus' }, '+'), h('span', { class: 'player-name' }, 'New player')) : null,
       ),
@@ -71,16 +78,46 @@ export function newPlayerScreen(nav: MenuNav): Screen {
   };
 }
 
+function crownNotice(nav: MenuNav, days: string[]): HTMLElement {
+  const n = days.length;
+  const box = h(
+    'div',
+    { class: 'overlay' },
+    h(
+      'div',
+      { class: 'picker crown-box' },
+      h('div', { class: 'crown' }, '👑'),
+      h('div', { class: 'picker-title' }, n === 1 ? `You won ${dayName(days[0])}’s race!` : `You won ${n} daily races!`),
+      h('p', {}, `+${fmtCoins(DAILY_PRIZE * n)} 🪙 and ${n === 1 ? 'a gold pack' : `${n} gold packs`}`),
+      h('button', { class: 'big-btn', onclick: () => (nav.markCrownsSeen(), nav.showPack(`g:${days[0]}`)) }, n === 1 ? 'Open it!' : 'Open them!'),
+      h('button', { class: 'text-btn', onclick: () => (nav.markCrownsSeen(), box.remove()) }, 'Later'),
+    ),
+  );
+  return box;
+}
+
+const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+function dayName(day: string): string {
+  const [y, m, d] = day.split('-').map(Number);
+  const date = new Date(y, m - 1, d);
+  const yesterday = new Date();
+  yesterday.setDate(yesterday.getDate() - 1);
+  return date.toDateString() === yesterday.toDateString() ? 'yesterday' : DAY_NAMES[date.getDay()];
+}
+
 export function homeScreen(nav: MenuNav): Screen {
   const p = nav.player();
   const saved = nav.savedGame();
+  const packs = unopenedPacks(p).length;
+  const found = cardCounts(p).size;
+  const crowns = nav.unseenCrowns();
   return {
     el: page(
       'home',
       h(
         'div',
         { class: 'menu-head' },
-        h('button', { class: 'me-btn', 'aria-label': 'Switch player', onclick: () => nav.showProfiles() }, friendFace(p.avatar, 36), h('span', {}, p.name)),
+        h('button', { class: 'me-btn', 'aria-label': 'Switch player', onclick: () => nav.showProfiles() }, playerFace(p, 36), h('span', {}, p.name)),
         h('span'),
         coinPill(p),
       ),
@@ -90,13 +127,16 @@ export function homeScreen(nav: MenuNav): Screen {
         { class: 'home-buttons' },
         saved ? h('button', { class: 'big-btn', onclick: () => nav.resumeGame() }, '▶ Keep playing') : null,
         h('button', { class: saved ? 'big-btn alt' : 'big-btn', onclick: () => nav.showNewGame() }, saved ? 'New game' : '▶ Play'),
+        packs ? h('button', { class: 'big-btn pack-btn', onclick: () => nav.showPack() }, `📦 Open pack${packs > 1 ? ` (${packs})` : ''}`) : null,
         h(
           'div',
-          { class: 'home-row' },
+          { class: 'home-row three' },
           h('button', { class: 'tile-btn', onclick: () => nav.showShop() }, h('span', { class: 'tile-icon' }, '🛍️'), 'Shop'),
-          h('button', { class: 'tile-btn', onclick: () => nav.showBoard() }, h('span', { class: 'tile-icon' }, '🏆'), 'Leaderboard'),
+          h('button', { class: 'tile-btn', onclick: () => nav.showBinder() }, h('span', { class: 'tile-icon' }, '📒'), 'Binder', h('span', { class: 'tile-sub' }, `${found}/${CARDS.length}`)),
+          h('button', { class: 'tile-btn', onclick: () => nav.showBoard() }, h('span', { class: 'tile-icon' }, '🏆'), 'Leaders'),
         ),
       ),
+      crowns.length ? crownNotice(nav, crowns) : null,
     ),
   };
 }
@@ -146,7 +186,7 @@ export function newGameScreen(nav: MenuNav): Screen {
   return { el: page('new-game', header(() => nav.showHome(), 'New game', coinPill(me)), body) };
 }
 
-export function resultScreen(nav: MenuNav, g: SavedGame, won: boolean, coins: number, again: () => void): Screen {
+export function resultScreen(nav: MenuNav, g: SavedGame, won: boolean, coins: number, again: () => void, newPack = false): Screen {
   const me = nav.player();
   const faces = won
     ? h('div', { class: 'result-faces' }, friendFace(me.avatar, 84, 'happy'), friendFace(g.teammate, 84, 'happy'))
@@ -160,7 +200,8 @@ export function resultScreen(nav: MenuNav, g: SavedGame, won: boolean, coins: nu
     won
       ? h('div', { class: 'result-coins' }, h('div', { class: 'earned' }, `+${fmtCoins(coins)} 🪙`), h('div', { class: 'coin-pill' }, '🪙 ', count))
       : h('div', { class: 'menu-sub' }, `${FRIEND_NAMES[g.opponents[0]]} and ${FRIEND_NAMES[g.opponents[1]]} won this one. Try again!`),
-    h('div', { class: 'home-buttons' }, h('button', { class: 'big-btn', onclick: again }, 'Play again'), h('button', { class: 'big-btn alt', onclick: () => nav.showHome() }, 'Home')),
+    newPack ? h('button', { class: 'big-btn pack-btn new-pack', onclick: () => nav.showPack() }, '📦 New pack! Open it') : null,
+    h('div', { class: 'home-buttons' }, h('button', { class: newPack ? 'big-btn alt' : 'big-btn', onclick: again }, 'Play again'), h('button', { class: 'big-btn alt', onclick: () => nav.showHome() }, 'Home')),
   );
   if (won) {
     // Count the coins up into the total.

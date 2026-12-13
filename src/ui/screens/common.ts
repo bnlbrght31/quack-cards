@@ -1,5 +1,6 @@
 // Bits every menu screen shares.
 import { FRIEND_NAMES, type FriendId } from '../../engine/cards';
+import { isComplete } from '../../game/collection';
 import { balance, fmtCoins, type Player } from '../../game/save';
 import { faceUrl } from '../card-view';
 import { h } from '../dom';
@@ -27,6 +28,15 @@ export function friendFace(f: FriendId, size: number, mood: '' | 'happy' | 'cry'
   const img = h('img', { class: 'face-img', src: faceUrl(f, mood), alt: FRIEND_NAMES[f], draggable: 'false' });
   img.style.width = img.style.height = `${size}px`;
   return img;
+}
+
+/** A player's picture, with a star once they've found every card. */
+export function playerFace(p: Player, size: number): HTMLElement {
+  const face = friendFace(p.avatar, size);
+  if (!isComplete(p)) return face;
+  const star = h('span', { class: 'set-badge', role: 'img', 'aria-label': 'Full card set' }, '⭐');
+  star.style.fontSize = `${Math.max(14, Math.round(size * 0.38))}px`;
+  return h('span', { class: 'player-face' }, face, star);
 }
 
 /**
