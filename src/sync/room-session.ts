@@ -100,6 +100,22 @@ export class RoomSession {
     forgetRoom(this.o.kv);
   }
 
+  /** Reconnect now (back from sleep, a socket can look open but be dead). */
+  kick(): void {
+    if (this.stopped) return;
+    if (this.timer) clearTimeout(this.timer);
+    const ws = this.ws;
+    this.ws = null;
+    this.connected = false;
+    try {
+      ws?.close();
+    } catch {
+      // already closed
+    }
+    this.wait = 1000;
+    this.connect();
+  }
+
   /** Stop connecting (e.g. a different player was chosen) but remember the room. */
   stop(): void {
     this.stopped = true;

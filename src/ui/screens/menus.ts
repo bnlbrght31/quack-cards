@@ -28,6 +28,9 @@ export interface MenuNav {
   /** Days the current player won that this device hasn't celebrated yet. */
   unseenCrowns(): string[];
   markCrownsSeen(): void;
+  /** Linked to the family, and the sync server has Play together rooms. */
+  canPlayTogether(): boolean;
+  showTogether(): void;
 }
 
 function logo(): HTMLElement {
@@ -127,6 +130,7 @@ export function homeScreen(nav: MenuNav): Screen {
         { class: 'home-buttons' },
         saved ? h('button', { class: 'big-btn', onclick: () => nav.resumeGame() }, '▶ Keep playing') : null,
         h('button', { class: saved ? 'big-btn alt' : 'big-btn', onclick: () => nav.showNewGame() }, saved ? 'New game' : '▶ Play'),
+        nav.canPlayTogether() ? h('button', { class: 'big-btn together-btn', onclick: () => nav.showTogether() }, '👫 Play together') : null,
         packs ? h('button', { class: 'big-btn pack-btn', onclick: () => nav.showPack() }, `📦 Open pack${packs > 1 ? ` (${packs})` : ''}`) : null,
         h(
           'div',
@@ -186,26 +190,35 @@ export function newGameScreen(nav: MenuNav): Screen {
   return { el: page('new-game', header(() => nav.showHome(), 'New game', coinPill(me)), body) };
 }
 
-export function resultScreen(nav: MenuNav, g: SavedGame, won: boolean, coins: number, again: () => void, newPack = false): Screen {
+export interface ResultOptions {
+  /** The other team's names (Play together: real people as well as friends). */
+  names?: [string, string];
+  againLabel?: string;
+  /** Points when the clock ended it ([yours, theirs]), null when someone went out. */
+  clock?: [number, number] | null;
+}
+
+export function resultScreen(nav: MenuNav, g: SavedGame, won: boolean, coins: number, again: () => void, newPack = false, opts: ResultOptions = {}): Screen {
   const me = nav.player();
   const faces = won
     ? h('div', { class: 'result-faces' }, friendFace(me.avatar, 84, 'happy'), friendFace(g.teammate, 84, 'happy'))
     : h('div', { class: 'result-faces' }, friendFace(g.opponents[0], 72, 'happy'), friendFace(g.opponents[1], 72, 'happy'));
   const count = h('span', {}, fmtCoins(balance(me) - coins));
   // Nobody went out: the game clock ended it, on points.
-  const onClock = g.state.hands.every((hand) => hand.length > 0);
-  const [ours, theirs] = teamPoints(g.state);
+  const onClock = opts.clock !== undefined ? opts.clock !== null : g.state.hands.every((hand) => hand.length > 0);
+  const [ours, theirs] = opts.clock ?? teamPoints(g.state);
+  const [them1, them2] = opts.names ?? [FRIEND_NAMES[g.opponents[0]], FRIEND_NAMES[g.opponents[1]]];
   const el = page(
     `result ${won ? 'won' : 'lost'}`,
     null,
     h('div', { class: 'result-title' }, won ? 'Your team wins!' : 'So close!'),
     faces,
-    onClock ? h('div', { class: 'result-clock' }, `⏱️ Time’s up! Your team ${ours} points · ${FRIEND_NAMES[g.opponents[0]]} & ${FRIEND_NAMES[g.opponents[1]]} ${theirs}${ours === theirs ? '. Tied, so fewer cards won.' : ''}`) : null,
+    onClock ? h('div', { class: 'result-clock' }, `⏱️ Time’s up! Your team ${ours} points · ${them1} & ${them2} ${theirs}${ours === theirs ? '. Tied, so fewer cards won.' : ''}`) : null,
     won
       ? h('div', { class: 'result-coins' }, h('div', { class: 'earned' }, `+${fmtCoins(coins)} 🪙`), h('div', { class: 'coin-pill' }, '🪙 ', count))
-      : h('div', { class: 'menu-sub' }, `${FRIEND_NAMES[g.opponents[0]]} and ${FRIEND_NAMES[g.opponents[1]]} won this one. Try again!`),
+      : h('div', { class: 'menu-sub' }, `${them1} and ${them2} won this one. Try again!`),
     newPack ? h('button', { class: 'big-btn pack-btn new-pack', onclick: () => nav.showPack() }, '📦 New pack! Open it') : null,
-    h('div', { class: 'home-buttons' }, h('button', { class: newPack ? 'big-btn alt' : 'big-btn', onclick: again }, 'Play again'), h('button', { class: 'big-btn alt', onclick: () => nav.showHome() }, 'Home')),
+    h('div', { class: 'home-buttons' }, h('button', { class: newPack ? 'big-btn alt' : 'big-btn', onclick: again }, opts.againLabel ?? 'Play again'), h('button', { class: 'big-btn alt', onclick: () => nav.showHome() }, 'Home')),
   );
   if (won) {
     // Count the coins up into the total.

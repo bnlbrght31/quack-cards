@@ -116,6 +116,14 @@ describe('RoomSession', () => {
     expect(loadSavedRoom(kv)).toBeNull();
   });
 
+  it('kick reconnects right away (a phone back from sleep may hold a dead socket)', () => {
+    const s = session();
+    FakeSocket.all[0].open();
+    s.kick();
+    expect(FakeSocket.all[0].closed).toBe(true);
+    expect(FakeSocket.all).toHaveLength(2);
+  });
+
   it('messages sent while reconnecting are dropped, not queued (the room is the truth)', () => {
     const s = session();
     s.send({ t: 'start' });
