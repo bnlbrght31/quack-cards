@@ -26,9 +26,11 @@ node tools/render-icons.mjs   # redraw the Home Screen icons (macOS + Chrome)
 | Win-rate check for tuning | `src/engine/simulate.test.ts` (prints the rates) |
 | Coins per win | `COINS` in `src/game/save.ts` |
 | Shop items and prices | `src/game/shop.ts` |
-| Quack! grace window per difficulty | `QUACK_GRACE_MS` in `src/ui/table.ts` |
+| Quack! grace window per difficulty | `QUACK_GRACE_MS` in `src/engine/game.ts` |
 | Game clock (3:00), time per turn (10 s), card points when time runs out | `GAME_CLOCK_MS`, `TURN_MS`, `cardPoints` in `src/engine/game.ts` |
 | Hand order (by color) | `sortHand` in `src/engine/cards.ts` |
+| Play together: room codes, messages | `src/engine/room-protocol.ts` (then `npm run copy-quack` in Plushie Blast's `worker/`) |
+| Play together: bots, timers, closing rooms | Plushie Blast `worker/src/quack/room.ts` (redeploy the Worker) |
 | Table themes and card backs | `src/ui/themes.ts`, `src/style.css` |
 | Pack size, new cards per pack, gold chance, wins per pack | `src/game/collection.ts` |
 | Daily race prize (coins) | `DAILY_PRIZE` in `src/game/save.ts`; settling rules in `src/game/daily.ts` |
@@ -49,3 +51,14 @@ names and friends.
 3. **Sync address:** add a repository variable `VITE_SYNC_URL` with the same value Plushie Blast uses.
 4. **Pages:** Settings → Pages → Source: GitHub Actions. Every push to `main` tests, builds and deploys.
 5. On each phone or iPad: open the site in Safari → Share → Add to Home Screen.
+
+## Play together
+
+Rooms run on the Plushie Blast sync server (`worker/src/quack/` there), which runs a generated copy
+of `src/engine`. After changing anything in `src/engine`, run `npm run copy-quack` in that `worker/`
+folder and redeploy it; its tests fail while the copies differ. Home only shows Play together when
+the family is linked and the server answers `/v1/family/:code/rooms`.
+
+Try it on the Mac: `npx wrangler dev --port 8787` in Plushie Blast's `worker/`, then
+`VITE_SYNC_URL=http://localhost:8787 npx vite` here, and open two browser windows linked to the same
+made-up family code.

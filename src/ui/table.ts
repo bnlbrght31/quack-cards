@@ -5,7 +5,8 @@
 // plays the resulting events back as animations and short messages a kid can follow.
 import { brainFor, chooseAction, willQuack } from '../engine/ai';
 import { COLOR_FRIEND, COLORS, FRIEND_NAMES, isWild, sortHand, type Card, type Color, type FriendId } from '../engine/cards';
-import { GAME_CLOCK_MS, IllegalAction, TURN_MS, apply, canChallenge, legalPlays, topCard, type Action, type GameEvent, type GameState } from '../engine/game';
+import { GAME_CLOCK_MS, IllegalAction, QUACK_GRACE_MS, TURN_MS, apply, canChallenge, legalPlays, topCard, type Action, type GameEvent, type GameState } from '../engine/game';
+import type { GameMsg, SeatlessAction } from '../engine/room-protocol';
 import type { SavedGame } from '../game/save';
 import type { Sfx } from './audio';
 import { cardBack, cardFace, CARD_RATIO, faceUrl } from './card-view';
@@ -22,10 +23,20 @@ export interface TableCtx {
   onSave(g: SavedGame): void;
   onEnd(g: SavedGame, winnerTeam: number): void;
   onLeave(): void;
+  /**
+   * Play together: the room runs the game and this table only shows it and sends taps. Names and
+   * faces are by seat as this table sees it (0 = you, 2 = teammate). Updates come in through
+   * `receive`.
+   */
+  remote?: {
+    send(a: SeatlessAction): void;
+    leave(): void;
+    names: string[];
+    avatars: FriendId[];
+  };
 }
 
-/** How long you have to tap Quack! after going down to one card. */
-export const QUACK_GRACE_MS = { easy: 4000, medium: 2500, hard: 1500 } as const;
+export { QUACK_GRACE_MS };
 
 const COLOR_WORD: Record<Color, string> = { red: 'red', yellow: 'yellow', green: 'green', blue: 'blue' };
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
@@ -64,6 +75,10 @@ export class Table implements Screen {
   private sheet: HTMLElement | null = null;
   private clockEl!: HTMLElement;
   private ringEl!: HTMLElement;
+  private tagEls: HTMLElement[] = [];
+  /** Play together: room updates waiting to be shown, in order. */
+  private inbox: { msg: GameMsg; done?: { team: number }; at: number }[] = [];
+  private pumping = false;
 
   constructor(
     private g: SavedGame,
@@ -80,7 +95,8 @@ export class Table implements Screen {
       this.lastTick = performance.now();
       this.ticker = window.setInterval(() => this.tick(), 200);
       this.showClock();
-      void this.run();
+      if (this.ctx.remote) void this.pump();
+      else void this.run();
     });
   }
 
@@ -100,7 +116,7 @@ export class Table implements Screen {
     if (this.dead || this.s.winner !== null || document.hidden) return;
     this.clockLeft = Math.max(0, this.clockLeft - dt);
     this.showClock();
-    if (this.clockLeft === 0) {
+    if (this.clockLeft === 0 && !this.ctx.remote) {
       this.pickerDone?.(null);
       this.pick?.({ type: 'timeUp' });
       return;
@@ -113,6 +129,8 @@ export class Table implements Screen {
     this.showRing();
     if (this.turnLeft === 0) {
       this.turnLeft = null;
+      // In a room, the room plays the timeout and sends the result.
+      if (this.ctx.remote) return this.showRing();
       // Mid-wild: play it with the color they hold most. Otherwise draw (or take the stack) and pass.
       if (this.pickerDone) this.pickerDone(this.bestColor());
       else this.pick({ type: 'timeout', seat: 0 });
@@ -145,12 +163,14 @@ export class Table implements Screen {
 
   private friend(seat: number): FriendId {
     if (seat === 0) return this.ctx.playerAvatar;
+    if (this.ctx.remote) return this.ctx.remote.avatars[seat];
     if (seat === 2) return this.g.teammate;
     return this.g.opponents[seat === 1 ? 0 : 1];
   }
 
   private name(seat: number): string {
-    return seat === 0 ? 'You' : FRIEND_NAMES[this.friend(seat)];
+    if (seat === 0) return 'You';
+    return this.ctx.remote ? this.ctx.remote.names[seat] : FRIEND_NAMES[this.friend(seat)];
   }
 
   // ---- building and drawing ---------------------------------------------------------------
@@ -164,9 +184,10 @@ export class Table implements Screen {
         seat === 0
           ? h('span', { class: 'avatar-wrap' }, this.ringEl, h('img', { class: 'avatar', src: faceUrl(this.friend(seat)), alt: '' }))
           : h('img', { class: 'avatar', src: faceUrl(this.friend(seat)), alt: '' }),
-        seat === 2
-          ? h('span', { class: 'tag team' }, this.name(2), h('small', {}, 'your team'))
-          : h('span', { class: 'tag' }, seat === 0 ? this.ctx.playerName : this.name(seat)),
+        (this.tagEls[seat] =
+          seat === 2
+            ? h('span', { class: 'tag team' }, this.name(2), h('small', {}, 'your team'))
+            : h('span', { class: 'tag' }, seat === 0 ? this.ctx.playerName : this.name(seat))),
       );
     const fan = (seat: number) => {
       const f = h('div', { class: `fan fan-${seat}` });
@@ -357,6 +378,99 @@ export class Table implements Screen {
     if (!this.dead) this.ctx.onEnd(this.g, this.s.winner);
   }
 
+  // ---- Play together --------------------------------------------------------------------------
+
+  /** A room update: the game as this seat sees it, what just happened, and (at the end) who won. */
+  receive(msg: GameMsg, done?: { team: number }): void {
+    this.inbox.push({ msg, done, at: performance.now() });
+    void this.pump();
+  }
+
+  /** Show who is away (a bot plays for them) next to their name. */
+  setNames(names: string[]): void {
+    if (!this.ctx.remote) return;
+    this.ctx.remote.names = names;
+    for (const seat of [1, 2, 3]) {
+      const tag = this.tagEls[seat];
+      if (tag) tag.firstChild!.textContent = names[seat];
+    }
+  }
+
+  private async pump(): Promise<void> {
+    if (this.pumping || this.dead) return;
+    this.pumping = true;
+    while (this.inbox.length && !this.dead) {
+      const { msg, done, at } = this.inbox.shift()!;
+      this.cancelAsk();
+      const before = this.s;
+      this.s = msg.view;
+      this.g = { ...this.g, state: msg.view };
+      if (msg.events.length) {
+        this.busy = true;
+        await this.playback(before, msg.events);
+        this.busy = false;
+      }
+      this.clockLeft = Math.max(0, msg.clockLeft - (performance.now() - at));
+      this.showClock();
+      this.render();
+      if (done) {
+        this.inbox = [];
+        this.pumping = false;
+        if (this.ctx.remote) await this.finish(done.team);
+        return;
+      }
+      if (!this.inbox.length) this.offer(msg);
+    }
+    this.pumping = false;
+  }
+
+  /** Our move (or our Quack! to call): wait for a tap and send it to the room. */
+  private offer(msg: GameMsg): void {
+    const s = this.s;
+    const remote = this.ctx.remote;
+    if (!remote || s.winner !== null) return;
+    if (s.unquacked === 0) {
+      this.quackWait = () => {
+        this.quackWait = null;
+        remote.send({ type: 'quack' });
+        this.render();
+      };
+      this.render();
+      return;
+    }
+    if (s.turn !== 0) return;
+    this.pick = (a) => {
+      this.pick = null;
+      this.turnLeft = null;
+      this.showRing();
+      this.closeSheet();
+      const { seat: _seat, ...rest } = a as Action & { seat: number };
+      remote.send(rest as SeatlessAction);
+    };
+    this.turnLeft = msg.turnLeft ?? TURN_MS;
+    this.showRing();
+    this.render();
+    this.showTurnSheet();
+  }
+
+  private cancelAsk(): void {
+    this.pick = null;
+    this.quackWait = null;
+    this.turnLeft = null;
+    this.pickerDone?.(null);
+    this.closeSheet();
+    this.showRing();
+  }
+
+  private async finish(team: number): Promise<void> {
+    this.render();
+    this.showRing();
+    if (team === 0) this.ctx.sfx.fanfare();
+    else this.ctx.sfx.aww();
+    await sleep(1400);
+    if (!this.dead) this.ctx.onEnd(this.g, team);
+  }
+
   /** Someone went down to one card without calling Quack!. */
   private async resolveUnquacked(): Promise<void> {
     const seat = this.s.unquacked as number;
@@ -451,6 +565,11 @@ export class Table implements Screen {
       return;
     }
     if (!this.pick || this.busy) return;
+    if (this.ctx.remote) {
+      // The room says so back (with the Quack! sound) in a moment.
+      this.ctx.remote.send({ type: 'quack' });
+      return;
+    }
     // Calling it before your last-but-one card: apply right away, it's still your turn.
     const r = apply(this.s, { type: 'quack', seat: 0 });
     this.s = r.state;
@@ -549,12 +668,13 @@ export class Table implements Screen {
         'div',
         { class: 'picker' },
         h('div', { class: 'picker-title' }, 'Leave the game?'),
-        h('p', {}, 'It’s saved. You can keep playing later.'),
+        h('p', {}, this.ctx.remote ? 'A bot will take your seat.' : 'It’s saved. You can keep playing later.'),
         h('button', { class: 'big-btn', onclick: () => box.remove() }, 'Keep playing'),
         h('button', {
           class: 'text-btn',
           onclick: () => {
-            if (this.s.winner === null) this.ctx.onSave({ ...this.g, clockMs: Math.round(this.clockLeft) });
+            if (this.ctx.remote) this.ctx.remote.leave();
+            else if (this.s.winner === null) this.ctx.onSave({ ...this.g, clockMs: Math.round(this.clockLeft) });
             this.ctx.onLeave();
           },
         }, 'Leave'),

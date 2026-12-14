@@ -1038,3 +1038,89 @@ button {
   .topbar-right { flex-direction: column-reverse; align-items: flex-end; gap: 4px; }
   .game-clock { font-size: 14px; min-width: 0; padding: 3px 9px; }
 }
+
+/* ---- Play together ------------------------------------------------------------------------ */
+.together-btn { background: linear-gradient(180deg, #7fd3ff, #3aa3e8); color: #fff; box-shadow: 0 4px 0 #1f6fa8; text-shadow: 0 1px 0 rgba(0, 0, 0, 0.25); }
+.together-btn:active { box-shadow: 0 2px 0 #1f6fa8; }
+.menu-sub.small { font-size: 14px; font-weight: 700; }
+.together-note { min-height: 1.2em; text-align: center; font-weight: 800; }
+.room-list { display: flex; flex-direction: column; gap: 8px; }
+.room-btn {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  grid-template-areas: 'who code' 'count code';
+  align-items: center;
+  gap: 2px 10px;
+  text-align: left;
+  border: 0;
+  border-radius: 14px;
+  padding: 10px 14px;
+  background: #e8f5fd;
+  color: var(--ink);
+  box-shadow: 0 3px 0 #9cc8e4;
+  font: inherit;
+}
+.room-who { grid-area: who; font-weight: 900; font-size: 17px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.room-count { grid-area: count; font-size: 13px; font-weight: 700; opacity: 0.8; }
+.room-code { grid-area: code; font-weight: 900; font-size: 18px; letter-spacing: 0.04em; white-space: nowrap; }
+.code-row { display: flex; gap: 8px; align-items: stretch; }
+.code-row .small-btn { align-self: stretch; }
+.code-input { text-transform: uppercase; letter-spacing: 0.06em; min-width: 0; }
+.level-list .level-btn:disabled { opacity: 0.6; }
+
+.code-card {
+  width: min(420px, 100%);
+  background: #fff;
+  color: var(--ink);
+  border-radius: 22px;
+  padding: 12px 16px 14px;
+  text-align: center;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.25);
+}
+.code-label { font-weight: 800; font-size: 14px; opacity: 0.75; }
+.code-big { font-weight: 900; font-size: 44px; letter-spacing: 0.08em; line-height: 1.1; }
+.code-hint { font-size: 13px; font-weight: 700; opacity: 0.8; }
+.lobby-offline { background: #e53935; color: #fff; font-weight: 800; border-radius: 999px; padding: 6px 14px; }
+
+.lobby-table {
+  position: relative;
+  width: min(340px, 100%);
+  aspect-ratio: 1;
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr;
+  grid-template-rows: 1fr 1fr 1fr;
+  grid-template-areas: '. top .' 'left felt right' '. bottom .';
+  gap: 4px;
+}
+.lobby-felt {
+  grid-area: felt;
+  border-radius: 50%;
+  background: radial-gradient(circle, #2e9d6a, #1d6b47);
+  box-shadow: inset 0 0 0 4px rgba(255, 255, 255, 0.25);
+  display: grid;
+  place-items: center;
+}
+.spot-top { grid-area: top; }
+.spot-left { grid-area: left; }
+.spot-right { grid-area: right; }
+.spot-bottom { grid-area: bottom; }
+.lobby-seat {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.95);
+  color: var(--ink);
+  padding: 6px 4px;
+  min-width: 0;
+  border: 0;
+  font: inherit;
+}
+.lobby-seat.me { box-shadow: 0 0 0 3px var(--sun); }
+.lobby-seat.open { background: rgba(255, 255, 255, 0.25); color: #fff; border: 2px dashed rgba(255, 255, 255, 0.8); }
+.lobby-seat.open:disabled { opacity: 0.7; }
+.lobby-q { font-size: 30px; font-weight: 900; line-height: 1; }
+.lobby-name { font-weight: 900; font-size: 14px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lobby-seat small { font-size: 11px; font-weight: 800; opacity: 0.8; }
