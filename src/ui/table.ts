@@ -4,7 +4,7 @@
 // The engine decides everything; this file asks the right player for an action, applies it, and
 // plays the resulting events back as animations and short messages a kid can follow.
 import { brainFor, chooseAction, willQuack } from '../engine/ai';
-import { COLOR_FRIEND, COLORS, FRIEND_NAMES, isWild, type Card, type Color, type FriendId } from '../engine/cards';
+import { COLOR_FRIEND, COLORS, FRIEND_NAMES, isWild, sortHand, type Card, type Color, type FriendId } from '../engine/cards';
 import { IllegalAction, apply, canChallenge, legalPlays, topCard, type Action, type GameEvent, type GameState } from '../engine/game';
 import type { SavedGame } from '../game/save';
 import type { Sfx } from './audio';
@@ -174,8 +174,8 @@ export class Table implements Screen {
 
     // Leave room for the outer cards' tilt so the fan never pokes off the screen.
     const handWidth = (this.fanEls[0].clientWidth || this.el.clientWidth) - z.lg;
-    this.renderFan(0, s.hands[0], { w: z.lg, faceUp: true, playable, mine, width: handWidth });
-    this.renderFan(2, s.hands[2], { w: z.md, faceUp: true, width: Math.min(this.el.clientWidth * 0.7, 300) });
+    this.renderFan(0, sortHand(s.hands[0]), { w: z.lg, faceUp: true, playable, mine, width: handWidth });
+    this.renderFan(2, sortHand(s.hands[2]), { w: z.md, faceUp: true, width: Math.min(this.el.clientWidth * 0.7, 300) });
     for (const seat of [1, 3]) {
       const side = this.fanEls[seat].parentElement as HTMLElement;
       const length = Math.max(120, side.clientHeight || 200);

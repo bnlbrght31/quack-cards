@@ -75,3 +75,11 @@ export function isDraw(card: Card): boolean {
 export function isWild(card: Card): boolean {
   return card.kind === 'wild' || card.kind === 'wild4';
 }
+
+const KIND_ORDER: Record<Kind, number> = { num: 0, skip: 1, reverse: 2, draw2: 3, wild: 4, wild4: 5 };
+
+/** A hand in display order: red, yellow, green, blue, then wilds; numbers low to high, then actions. */
+export function sortHand(cards: readonly Card[]): Card[] {
+  const colorRank = (c: Card) => (c.color === null ? COLORS.length : COLORS.indexOf(c.color));
+  return [...cards].sort((a, b) => colorRank(a) - colorRank(b) || KIND_ORDER[a.kind] - KIND_ORDER[b.kind] || (a.value ?? 0) - (b.value ?? 0) || a.id - b.id);
+}

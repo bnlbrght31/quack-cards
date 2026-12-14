@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { COLORS, cardLabel, makeDeck } from './cards';
+import { COLORS, cardLabel, makeDeck, sortHand, type Card } from './cards';
 
 describe('makeDeck', () => {
   const deck = makeDeck();
@@ -35,5 +35,20 @@ describe('cardLabel', () => {
     expect(cardLabel({ id: 0, color: 'red', kind: 'draw2' })).toBe('+2');
     expect(cardLabel({ id: 0, color: null, kind: 'wild' })).toBe('W');
     expect(cardLabel({ id: 0, color: null, kind: 'wild4' })).toBe('+4');
+  });
+});
+
+describe('sortHand', () => {
+  const c = (id: number, color: Card['color'], kind: Card['kind'], value?: number): Card => (value === undefined ? { id, color, kind } : { id, color, kind, value });
+
+  it('groups by color (red, yellow, green, blue, then wilds), numbers low to high, then actions', () => {
+    const hand = [c(1, null, 'wild4'), c(2, 'blue', 'num', 3), c(3, 'red', 'draw2'), c(4, 'red', 'num', 7), c(5, null, 'wild'), c(6, 'yellow', 'skip'), c(7, 'red', 'num', 2), c(8, 'green', 'reverse'), c(9, 'yellow', 'num', 0)];
+    expect(sortHand(hand).map((x) => x.id)).toEqual([7, 4, 3, 9, 6, 8, 2, 5, 1]);
+  });
+
+  it('leaves the given hand alone', () => {
+    const hand = [c(1, 'blue', 'num', 1), c(2, 'red', 'num', 1)];
+    sortHand(hand);
+    expect(hand.map((x) => x.id)).toEqual([1, 2]);
   });
 });
