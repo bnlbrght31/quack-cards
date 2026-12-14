@@ -26,7 +26,7 @@ node tools/render-icons.mjs   # redraw the Home Screen icons (macOS + Chrome)
 | Win-rate check for tuning | `src/engine/simulate.test.ts` (prints the rates) |
 | Coins per win | `COINS` in `src/game/save.ts` |
 | Shop items and prices | `src/game/shop.ts` |
-| Quack! grace window per difficulty | `QUACK_GRACE_MS` in `src/ui/table.ts` |
+| Quack! grace window per difficulty | `QUACK_GRACE_MS` in `src/engine/game.ts` |
 | Game clock (3:00), time per turn (10 s), card points when time runs out | `GAME_CLOCK_MS`, `TURN_MS`, `cardPoints` in `src/engine/game.ts` |
 | Hand order (by color) | `sortHand` in `src/engine/cards.ts` |
 | Table themes and card backs | `src/ui/themes.ts`, `src/style.css` |

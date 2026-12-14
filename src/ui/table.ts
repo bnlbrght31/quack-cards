@@ -5,7 +5,7 @@
 // plays the resulting events back as animations and short messages a kid can follow.
 import { brainFor, chooseAction, willQuack } from '../engine/ai';
 import { COLOR_FRIEND, COLORS, FRIEND_NAMES, isWild, sortHand, type Card, type Color, type FriendId } from '../engine/cards';
-import { GAME_CLOCK_MS, IllegalAction, TURN_MS, apply, canChallenge, legalPlays, topCard, type Action, type GameEvent, type GameState } from '../engine/game';
+import { GAME_CLOCK_MS, IllegalAction, QUACK_GRACE_MS, TURN_MS, apply, canChallenge, legalPlays, topCard, type Action, type GameEvent, type GameState } from '../engine/game';
 import type { SavedGame } from '../game/save';
 import type { Sfx } from './audio';
 import { cardBack, cardFace, CARD_RATIO, faceUrl } from './card-view';
@@ -24,8 +24,7 @@ export interface TableCtx {
   onLeave(): void;
 }
 
-/** How long you have to tap Quack! after going down to one card. */
-export const QUACK_GRACE_MS = { easy: 4000, medium: 2500, hard: 1500 } as const;
+export { QUACK_GRACE_MS };
 
 const COLOR_WORD: Record<Color, string> = { red: 'red', yellow: 'yellow', green: 'green', blue: 'blue' };
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
