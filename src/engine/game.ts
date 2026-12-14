@@ -42,7 +42,11 @@ export type Action =
   | { type: 'take'; seat: number }
   | { type: 'challenge'; seat: number }
   | { type: 'quack'; seat: number }
-  | { type: 'catch' };
+  | { type: 'catch' }
+  /** The seat's 10 seconds ran out: take a waiting stack, keep a drawn card, or draw 1 and pass. */
+  | { type: 'timeout'; seat: number }
+  /** The game clock ran out: the team holding fewer points wins. */
+  | { type: 'timeUp' };
 
 export type GameEvent =
   | { type: 'play'; seat: number; card: Card; color: Color }
@@ -54,7 +58,8 @@ export type GameEvent =
   | { type: 'caught'; seat: number }
   | { type: 'reshuffle' }
   | { type: 'turn'; seat: number }
-  | { type: 'win'; team: number; seat: number };
+  | { type: 'win'; team: number; seat: number }
+  | { type: 'timeUp'; team: number; points: [number, number] };
 
 export class IllegalAction extends Error {}
 
@@ -62,12 +67,28 @@ export const SEATS = 4;
 export const HAND_SIZE = 7;
 export const QUACK_PENALTY = 2;
 export const CHALLENGE_PENALTY = 2;
+/** The game clock, and each kid's time to move. */
+export const GAME_CLOCK_MS = 3 * 60_000;
+export const TURN_MS = 10_000;
 
 export const teamOf = (seat: number): number => seat % 2;
 export const partnerOf = (seat: number): number => (seat + 2) % SEATS;
 
 export function nextSeat(s: GameState, from: number = s.turn): number {
   return (from + s.dir + SEATS) % SEATS;
+}
+
+/** Points a card counts against its team when the clock runs out. */
+export function cardPoints(card: Card): number {
+  if (card.kind === 'num') return card.value ?? 0;
+  return isWild(card) ? 50 : 20;
+}
+
+/** Points still in each team's hands: [you + teammate, opponents]. */
+export function teamPoints(s: GameState): [number, number] {
+  const pts: [number, number] = [0, 0];
+  s.hands.forEach((hand, seat) => hand.forEach((c) => (pts[teamOf(seat)] += cardPoints(c))));
+  return pts;
 }
 
 export const topCard = (s: GameState): Card => s.discard[s.discard.length - 1];
@@ -191,6 +212,17 @@ export function apply(state: GameState, action: Action): { state: GameState; eve
     return { state: s, events };
   }
 
+  if (action.type === 'timeUp') {
+    const points = teamPoints(s);
+    const cards = [0, 1].map((team) => s.hands.reduce((n, h, seat) => n + (teamOf(seat) === team ? h.length : 0), 0));
+    // Fewer points wins; then fewer cards; a full tie goes to your team.
+    const team = points[1] < points[0] || (points[1] === points[0] && cards[1] < cards[0]) ? 1 : 0;
+    s.winner = team;
+    s.drawn = null;
+    events.push({ type: 'timeUp', team, points });
+    return { state: s, events };
+  }
+
   if (action.type === 'quack') {
     if (s.hands[action.seat].length > 2) illegal('quack needs two cards or fewer');
     s.quacked[action.seat] = true;
@@ -266,6 +298,17 @@ export function apply(state: GameState, action: Action): { state: GameState; eve
       if (s.pending === 0) illegal('nothing to take');
       draw(s, seat, s.pending, 'stack', events);
       clearStack(s);
+      passTurn(s, nextSeat(s), events);
+      return { state: s, events };
+    }
+
+    case 'timeout': {
+      if (s.pending > 0) {
+        draw(s, seat, s.pending, 'stack', events);
+        clearStack(s);
+      } else if (s.drawn === null) {
+        draw(s, seat, 1, 'normal', events);
+      }
       passTurn(s, nextSeat(s), events);
       return { state: s, events };
     }

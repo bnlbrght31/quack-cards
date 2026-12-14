@@ -5,7 +5,7 @@
 // plays the resulting events back as animations and short messages a kid can follow.
 import { brainFor, chooseAction, willQuack } from '../engine/ai';
 import { COLOR_FRIEND, COLORS, FRIEND_NAMES, isWild, sortHand, type Card, type Color, type FriendId } from '../engine/cards';
-import { IllegalAction, apply, canChallenge, legalPlays, topCard, type Action, type GameEvent, type GameState } from '../engine/game';
+import { GAME_CLOCK_MS, IllegalAction, TURN_MS, apply, canChallenge, legalPlays, topCard, type Action, type GameEvent, type GameState } from '../engine/game';
 import type { SavedGame } from '../game/save';
 import type { Sfx } from './audio';
 import { cardBack, cardFace, CARD_RATIO, faceUrl } from './card-view';
@@ -42,6 +42,13 @@ export class Table implements Screen {
   /** Set during the Quack! grace window: resolves when they tap it. */
   private quackWait: (() => void) | null = null;
   private resize: ResizeObserver | null = null;
+  /** Time left on the game clock, and on your turn (null when it isn't your move). */
+  private clockLeft: number;
+  private turnLeft: number | null = null;
+  private lastTick = 0;
+  private ticker = 0;
+  /** Set while the wild color picker is open: closes it with a color. */
+  private pickerDone: ((c: Color | null) => void) | null = null;
 
   private seatEls: HTMLElement[] = [];
   private fanEls: HTMLElement[] = [];
@@ -55,18 +62,24 @@ export class Table implements Screen {
   private quackBtn!: HTMLButtonElement;
   private layer!: HTMLElement;
   private sheet: HTMLElement | null = null;
+  private clockEl!: HTMLElement;
+  private ringEl!: HTMLElement;
 
   constructor(
     private g: SavedGame,
     private ctx: TableCtx,
   ) {
     this.s = g.state;
+    this.clockLeft = g.clockMs ?? GAME_CLOCK_MS;
     this.el = this.build();
     requestAnimationFrame(() => {
       if (this.dead) return;
       this.render();
       this.resize = new ResizeObserver(() => this.render());
       this.resize.observe(this.el);
+      this.lastTick = performance.now();
+      this.ticker = window.setInterval(() => this.tick(), 200);
+      this.showClock();
       void this.run();
     });
   }
@@ -74,6 +87,58 @@ export class Table implements Screen {
   destroy(): void {
     this.dead = true;
     this.resize?.disconnect();
+    window.clearInterval(this.ticker);
+  }
+
+  // ---- the clocks ----------------------------------------------------------------------------
+
+  private tick(): void {
+    const now = performance.now();
+    // Capped, so a locked phone or a hidden tab doesn't eat the clock.
+    const dt = Math.min(1000, now - this.lastTick);
+    this.lastTick = now;
+    if (this.dead || this.s.winner !== null || document.hidden) return;
+    this.clockLeft = Math.max(0, this.clockLeft - dt);
+    this.showClock();
+    if (this.clockLeft === 0) {
+      this.pickerDone?.(null);
+      this.pick?.({ type: 'timeUp' });
+      return;
+    }
+    if (this.turnLeft === null || this.busy || !this.pick) return;
+    const before = Math.ceil(this.turnLeft / 1000);
+    this.turnLeft = Math.max(0, this.turnLeft - dt);
+    const secs = Math.ceil(this.turnLeft / 1000);
+    if (secs < before && secs > 0 && secs <= 3) this.ctx.sfx.tick();
+    this.showRing();
+    if (this.turnLeft === 0) {
+      this.turnLeft = null;
+      // Mid-wild: play it with the color they hold most. Otherwise draw (or take the stack) and pass.
+      if (this.pickerDone) this.pickerDone(this.bestColor());
+      else this.pick({ type: 'timeout', seat: 0 });
+    }
+  }
+
+  private showClock(): void {
+    const secs = Math.ceil(this.clockLeft / 1000);
+    this.clockEl.textContent = `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}`;
+    this.clockEl.classList.toggle('low', secs <= 30);
+    this.clockEl.setAttribute('aria-label', `${secs} seconds left in the game`);
+  }
+
+  private showRing(): void {
+    const on = this.turnLeft !== null && this.s.winner === null;
+    this.ringEl.hidden = !on;
+    if (!on) return;
+    const left = this.turnLeft as number;
+    this.ringEl.style.setProperty('--p', String(left / TURN_MS));
+    this.ringEl.classList.toggle('hurry', left <= 3000);
+  }
+
+  /** The color you hold the most of (for a wild the clock plays for you). */
+  private bestColor(): Color {
+    const n = (c: Color) => this.s.hands[0].filter((x) => x.color === c).length;
+    return COLORS.reduce((best, c) => (n(c) > n(best) ? c : best), this.s.color);
   }
 
   // ---- who's who ------------------------------------------------------------------------
@@ -91,11 +156,14 @@ export class Table implements Screen {
   // ---- building and drawing ---------------------------------------------------------------
 
   private build(): HTMLElement {
+    this.ringEl = h('span', { class: 'turn-ring', hidden: true, 'aria-hidden': 'true' });
     const who = (seat: number) =>
       h(
         'div',
         { class: `who who-${seat}` },
-        h('img', { class: 'avatar', src: faceUrl(this.friend(seat)), alt: '' }),
+        seat === 0
+          ? h('span', { class: 'avatar-wrap' }, this.ringEl, h('img', { class: 'avatar', src: faceUrl(this.friend(seat)), alt: '' }))
+          : h('img', { class: 'avatar', src: faceUrl(this.friend(seat)), alt: '' }),
         seat === 2
           ? h('span', { class: 'tag team' }, this.name(2), h('small', {}, 'your team'))
           : h('span', { class: 'tag' }, seat === 0 ? this.ctx.playerName : this.name(seat)),
@@ -115,6 +183,7 @@ export class Table implements Screen {
     this.keepBtn = h('button', { class: 'keep-btn', hidden: true, onclick: () => this.pick?.({ type: 'keep', seat: 0 }) }, 'Keep it') as HTMLButtonElement;
     this.quackBtn = h('button', { class: 'quack', onclick: () => this.tapQuack() }, 'Quack!');
     this.layer = h('div', { class: 'layer' });
+    this.clockEl = h('div', { class: 'game-clock', role: 'timer' });
 
     const seat = (n: number, ...kids: HTMLElement[]) => {
       const el = h('div', { class: `seat seat-${n}` }, ...kids);
@@ -129,14 +198,19 @@ export class Table implements Screen {
         'div',
         { class: 'topbar' },
         h('button', { class: 'icon-btn', 'aria-label': 'Leave game', onclick: () => this.askLeave() }, '✕'),
-        h('button', {
-          class: 'icon-btn',
-          'aria-label': 'Sound on or off',
-          onclick: (e: Event) => {
-            this.ctx.sfx.setMuted(!this.ctx.sfx.muted);
-            (e.currentTarget as HTMLElement).textContent = this.ctx.sfx.muted ? '🔇' : '🔊';
-          },
-        }, this.ctx.sfx.muted ? '🔇' : '🔊'),
+        h(
+          'div',
+          { class: 'topbar-right' },
+          this.clockEl,
+          h('button', {
+            class: 'icon-btn',
+            'aria-label': 'Sound on or off',
+            onclick: (e: Event) => {
+              this.ctx.sfx.setMuted(!this.ctx.sfx.muted);
+              (e.currentTarget as HTMLElement).textContent = this.ctx.sfx.muted ? '🔇' : '🔊';
+            },
+          }, this.ctx.sfx.muted ? '🔇' : '🔊'),
+        ),
       ),
       seat(2, who(2), fan(2)),
       h(
@@ -251,6 +325,10 @@ export class Table implements Screen {
 
   private async run(): Promise<void> {
     while (!this.dead && this.s.winner === null) {
+      if (this.clockLeft === 0) {
+        await this.act({ type: 'timeUp' });
+        continue;
+      }
       if (this.s.unquacked !== null) {
         await this.resolveUnquacked();
         continue;
@@ -262,6 +340,7 @@ export class Table implements Screen {
       } else {
         await sleep(650 + Math.random() * 400);
         if (this.dead) return;
+        if (this.clockLeft === 0) continue;
         const seat = this.s.turn;
         const brain = brainFor(seat, this.g.difficulty);
         const action = chooseAction(this.s, seat, brain, Math.random);
@@ -271,6 +350,7 @@ export class Table implements Screen {
     }
     if (this.dead || this.s.winner === null) return;
     this.render();
+    this.showRing();
     if (this.s.winner === 0) this.ctx.sfx.fanfare();
     else this.ctx.sfx.aww();
     await sleep(1400);
@@ -308,9 +388,13 @@ export class Table implements Screen {
     return new Promise<Action>((resolve) => {
       this.pick = (a) => {
         this.pick = null;
+        this.turnLeft = null;
+        this.showRing();
         this.closeSheet();
         resolve(a);
       };
+      this.turnLeft = TURN_MS;
+      this.showRing();
       this.render();
       this.showTurnSheet();
     });
@@ -328,7 +412,7 @@ export class Table implements Screen {
     this.busy = true;
     const before = this.s;
     this.s = r.state;
-    this.g = { ...this.g, state: r.state };
+    this.g = { ...this.g, state: r.state, clockMs: Math.round(this.clockLeft) };
     this.ctx.onSave(this.g);
     await this.playback(before, r.events);
     this.busy = false;
@@ -380,9 +464,11 @@ export class Table implements Screen {
   private pickColor(): Promise<Color | null> {
     return new Promise((resolve) => {
       const done = (c: Color | null) => {
+        this.pickerDone = null;
         box.remove();
         resolve(c);
       };
+      this.pickerDone = done;
       const box = h(
         'div',
         { class: 'overlay' },
@@ -465,7 +551,13 @@ export class Table implements Screen {
         h('div', { class: 'picker-title' }, 'Leave the game?'),
         h('p', {}, 'It’s saved. You can keep playing later.'),
         h('button', { class: 'big-btn', onclick: () => box.remove() }, 'Keep playing'),
-        h('button', { class: 'text-btn', onclick: () => this.ctx.onLeave() }, 'Leave'),
+        h('button', {
+          class: 'text-btn',
+          onclick: () => {
+            if (this.s.winner === null) this.ctx.onSave({ ...this.g, clockMs: Math.round(this.clockLeft) });
+            this.ctx.onLeave();
+          },
+        }, 'Leave'),
       ),
     );
     this.layer.append(box);
@@ -534,6 +626,13 @@ export class Table implements Screen {
           sfx.shuffle();
           await this.toast('Shuffling the pile…', null, 600);
           break;
+        case 'timeUp': {
+          sfx.horn();
+          const [ours, theirs] = e.points;
+          const tie = ours === theirs ? ' Tied, so fewer cards wins!' : '';
+          await this.toast(`Time’s up! Your team ${ours} points · ${this.name(1)} & ${this.name(3)} ${theirs}.${tie}`, null, tie ? 3200 : 2400);
+          break;
+        }
         case 'turn':
         case 'win':
           break;

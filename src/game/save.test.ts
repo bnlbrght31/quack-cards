@@ -95,6 +95,14 @@ describe('saved games', () => {
     expect(parseGame('nope')).toBeNull();
     expect(parseGame(JSON.stringify({ state: {} }))).toBeNull();
   });
+
+  it('keeps the time left on the game clock, and drops a bad one', () => {
+    const g = { state: newGame(42), difficulty: 'hard' as const, teammate: 'mono' as const, opponents: ['cow', 'bull'] as ['cow', 'bull'] };
+    expect(parseGame(serializeGame({ ...g, clockMs: 61_500 }))?.clockMs).toBe(61_500);
+    expect(parseGame(serializeGame({ ...g, clockMs: -5 }))?.clockMs).toBeUndefined();
+    expect(parseGame(JSON.stringify({ ...g, clockMs: 'soon' }))?.clockMs).toBeUndefined();
+    expect(parseGame(serializeGame({ ...g, clockMs: 999_999 }))?.clockMs).toBeUndefined();
+  });
 });
 
 describe('parseSave', () => {

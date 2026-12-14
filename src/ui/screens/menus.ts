@@ -1,6 +1,6 @@
 // Who's playing, new player, home, new game and the result screen.
 import { FRIENDS, FRIEND_NAMES, type FriendId } from '../../engine/cards';
-import type { Difficulty } from '../../engine/game';
+import { teamPoints, type Difficulty } from '../../engine/game';
 import { CARDS, cardCounts, unopenedPacks } from '../../game/collection';
 import { COINS, DAILY_PRIZE, MAX_NAME_LENGTH, balance, fmtCoins, type Player, type SavedGame } from '../../game/save';
 import { h, type Screen } from '../dom';
@@ -192,11 +192,15 @@ export function resultScreen(nav: MenuNav, g: SavedGame, won: boolean, coins: nu
     ? h('div', { class: 'result-faces' }, friendFace(me.avatar, 84, 'happy'), friendFace(g.teammate, 84, 'happy'))
     : h('div', { class: 'result-faces' }, friendFace(g.opponents[0], 72, 'happy'), friendFace(g.opponents[1], 72, 'happy'));
   const count = h('span', {}, fmtCoins(balance(me) - coins));
+  // Nobody went out: the game clock ended it, on points.
+  const onClock = g.state.hands.every((hand) => hand.length > 0);
+  const [ours, theirs] = teamPoints(g.state);
   const el = page(
     `result ${won ? 'won' : 'lost'}`,
     null,
     h('div', { class: 'result-title' }, won ? 'Your team wins!' : 'So close!'),
     faces,
+    onClock ? h('div', { class: 'result-clock' }, `⏱️ Time’s up! Your team ${ours} points · ${FRIEND_NAMES[g.opponents[0]]} & ${FRIEND_NAMES[g.opponents[1]]} ${theirs}${ours === theirs ? '. Tied, so fewer cards won.' : ''}`) : null,
     won
       ? h('div', { class: 'result-coins' }, h('div', { class: 'earned' }, `+${fmtCoins(coins)} 🪙`), h('div', { class: 'coin-pill' }, '🪙 ', count))
       : h('div', { class: 'menu-sub' }, `${FRIEND_NAMES[g.opponents[0]]} and ${FRIEND_NAMES[g.opponents[1]]} won this one. Try again!`),

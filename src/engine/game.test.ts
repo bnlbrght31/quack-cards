@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Card, Color } from './cards';
-import { IllegalAction, apply, canChallenge, legalPlays, newGame, type GameState } from './game';
+import { IllegalAction, apply, canChallenge, cardPoints, legalPlays, newGame, teamPoints, type GameState } from './game';
 
 let nextId = 1000;
 const n = (color: Color, value: number): Card => ({ id: nextId++, color, kind: 'num', value });
@@ -295,5 +295,71 @@ describe('turn order', () => {
     const before = JSON.stringify(s);
     apply(s, { type: 'play', seat: 0, cardId: s.hands[0][0].id });
     expect(JSON.stringify(s)).toBe(before);
+  });
+});
+
+describe('points (for the game clock)', () => {
+  it('numbers count their number, actions 20, wilds 50', () => {
+    expect(cardPoints(n('red', 7))).toBe(7);
+    expect(cardPoints(n('red', 0))).toBe(0);
+    expect(cardPoints(act('blue', 'skip'))).toBe(20);
+    expect(cardPoints(act('blue', 'reverse'))).toBe(20);
+    expect(cardPoints(act('blue', 'draw2'))).toBe(20);
+    expect(cardPoints(wild())).toBe(50);
+    expect(cardPoints(wild4())).toBe(50);
+  });
+
+  it('adds up each team: seats 0+2 and 1+3', () => {
+    const s = table({ hands: [[n('red', 1), wild()], [act('red', 'skip')], [n('blue', 9)], [n('green', 3), n('green', 4)]] });
+    expect(teamPoints(s)).toEqual([60, 27]);
+  });
+});
+
+describe('time up', () => {
+  it('the team with fewer points wins', () => {
+    const s = table({ hands: [[n('red', 1)], [wild()], [n('blue', 2)], [n('green', 3)]] });
+    const { state, events } = apply(s, { type: 'timeUp' });
+    expect(state.winner).toBe(0);
+    expect(events).toEqual([{ type: 'timeUp', team: 0, points: [3, 53] }]);
+  });
+
+  it('a points tie goes to the team with fewer cards', () => {
+    const s = table({ hands: [[n('red', 5), n('red', 5)], [n('blue', 9)], [n('blue', 1)], [n('green', 2)]] });
+    expect(apply(s, { type: 'timeUp' }).state.winner).toBe(1);
+  });
+
+  it('a full tie goes to your team', () => {
+    const s = table({ hands: [[n('red', 5)], [n('blue', 5)], [n('blue', 1)], [n('green', 1)]] });
+    expect(apply(s, { type: 'timeUp' }).state.winner).toBe(0);
+  });
+});
+
+describe('turn timeout', () => {
+  it('draws one and passes, even when the drawn card could be played', () => {
+    const s = table({ deck: [n('red', 9)] });
+    const { state } = apply(s, { type: 'timeout', seat: 0 });
+    expect(state.hands[0]).toHaveLength(3);
+    expect(state.turn).toBe(1);
+    expect(state.drawn).toBeNull();
+  });
+
+  it('takes a waiting stack', () => {
+    const s = table({ pending: 4, pendingKind: 'draw2', discard: [act('red', 'draw2')] });
+    const { state } = apply(s, { type: 'timeout', seat: 0 });
+    expect(state.hands[0]).toHaveLength(6);
+    expect(state.pending).toBe(0);
+    expect(state.turn).toBe(1);
+  });
+
+  it('keeps a card already drawn this turn', () => {
+    const drawnCard = n('red', 9);
+    const s = table({ hands: [[n('blue', 2), drawnCard], [n('green', 3)], [n('yellow', 6)], [n('blue', 8)]], drawn: drawnCard.id });
+    const { state } = apply(s, { type: 'timeout', seat: 0 });
+    expect(state.hands[0]).toHaveLength(2);
+    expect(state.turn).toBe(1);
+  });
+
+  it('only on your own turn', () => {
+    expect(() => apply(table(), { type: 'timeout', seat: 1 })).toThrow(IllegalAction);
   });
 });

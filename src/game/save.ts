@@ -6,7 +6,7 @@
 // balance is lifetime minus the price of everything owned. Buying the same thing on two devices
 // therefore costs once, and no coins can be lost in a merge.
 import { FRIENDS, type FriendId } from '../engine/cards';
-import type { Difficulty, GameState } from '../engine/game';
+import { GAME_CLOCK_MS, type Difficulty, type GameState } from '../engine/game';
 import list from './card-list.json';
 import { dayKey, keepRecent } from './days';
 import { FREE_BACK, FREE_TABLE, priceOf, shopItem } from './shop';
@@ -54,6 +54,8 @@ export interface SavedGame {
   difficulty: Difficulty;
   teammate: FriendId;
   opponents: [FriendId, FriendId];
+  /** Time left on the game clock in ms (missing = a fresh 3:00). */
+  clockMs?: number;
 }
 
 export interface SaveData {
@@ -257,7 +259,9 @@ function checkGame(x: unknown): SavedGame | null {
   if (!ok) return null;
   if (!['easy', 'medium', 'hard'].includes(x.difficulty as string) || !isFriend(x.teammate)) return null;
   if (!Array.isArray(x.opponents) || x.opponents.length !== 2 || !x.opponents.every(isFriend)) return null;
-  return x as unknown as SavedGame;
+  const g = { ...x } as unknown as SavedGame;
+  if (!(typeof g.clockMs === 'number' && g.clockMs >= 0 && g.clockMs <= GAME_CLOCK_MS)) delete g.clockMs;
+  return g;
 }
 
 export function serializeGame(g: SavedGame): string {
