@@ -1,50 +1,64 @@
-// Play together: make a room (pick the bots' level) or join one, from the family's open rooms or
-// by typing its code.
-import type { FriendId } from '../../engine/cards';
+// Play together: join one of the family's open rooms (any game), or make one for this game. The card
+// game asks for the bots' level; Dots & Boxes asks for the size.
+import { GAMES, fullName, gameDef, payout, ROOM_LEVEL, type GameDef, type PageId } from '../../boards';
 import type { Difficulty } from '../../engine/game';
 import { normalizeRoomCode, showRoomCode } from '../../engine/room-protocol';
 import { COINS, fmtCoins } from '../../game/save';
 import type { RoomEntry } from '../../sync/rooms-api';
 import { h, type Screen } from '../dom';
-import { friendFace, header, page } from './common';
+import { LEVELS, friendFace, header, page } from './common';
+import { sizeButtons } from './games';
 
 export interface TogetherNav {
-  showHome(): void;
-  /** Make a room; resolves with a message for the kid if it couldn't. */
-  make(level: Difficulty): Promise<string | null>;
-  join(code: string): void;
+  back(): void;
+  /** Which game a new room is for. */
+  game: 'quack' | PageId;
+  /** Make a card game room, or a two-player table; resolves with a message for the kid if it couldn't. */
+  make(what: { level: Difficulty } | { game: GameDef }): Promise<string | null>;
+  join(room: RoomEntry): void;
+  joinCode(code: string): void;
+  /** Every open room in the family, for any game. */
   list(): Promise<RoomEntry[] | null>;
 }
 
-const LEVELS: { d: Difficulty; label: string; face: FriendId }[] = [
-  { d: 'easy', label: 'Easy', face: 'cow' },
-  { d: 'medium', label: 'Medium', face: 'mono' },
-  { d: 'hard', label: 'Hard', face: 'bull' },
-];
-
 const LIST_EVERY_MS = 5000;
+
+const roomGame = (r: RoomEntry): string => {
+  if (!r.game) return 'Quack!';
+  const g = gameDef(r.game);
+  return g ? fullName(g) : 'A newer game';
+};
 
 export function togetherScreen(nav: TogetherNav): Screen {
   const note = h('div', { class: 'together-note', role: 'status' });
-  const levelBtns = LEVELS.map((l) => {
-    const b = h(
-      'button',
-      { class: `level-btn lv-${l.d}` },
-      friendFace(l.face, 44),
-      h('span', { class: 'level-name' }, l.label),
-      h('span', { class: 'level-coins' }, `+${fmtCoins(COINS[l.d])} 🪙`),
-    ) as HTMLButtonElement;
-    b.addEventListener('click', async () => {
-      levelBtns.forEach((x) => (x.disabled = true));
-      note.textContent = 'Making a room…';
-      const err = await nav.make(l.d);
-      if (err) {
-        note.textContent = err;
-        levelBtns.forEach((x) => (x.disabled = false));
-      }
-    });
-    return b;
-  });
+  const makePanel = h('div', { class: 'make-panel' });
+  const make = async (what: Parameters<TogetherNav['make']>[0]) => {
+    const btns = [...makePanel.querySelectorAll('button')];
+    btns.forEach((x) => (x.disabled = true));
+    note.textContent = 'Making a room…';
+    const err = await nav.make(what);
+    if (err) {
+      note.textContent = err;
+      btns.forEach((x) => (x.disabled = false));
+    }
+  };
+  const pays = (g: GameDef) => `+${fmtCoins(payout(g, ROOM_LEVEL, 0))} 🪙`;
+  if (nav.game === 'quack') {
+    makePanel.append(
+      h('div', { class: 'menu-sub dark small' }, 'Pick how hard the bots are'),
+      h(
+        'div',
+        { class: 'level-list' },
+        ...LEVELS.map((l) =>
+          h('button', { class: `level-btn lv-${l.d}`, onclick: () => void make({ level: l.d }) }, friendFace(l.face, 44), h('span', { class: 'level-name' }, l.label), h('span', { class: 'level-coins' }, `+${fmtCoins(COINS[l.d])} 🪙`)),
+        ),
+      ),
+    );
+  } else if (nav.game === 'ttt') {
+    makePanel.append(h('button', { class: 'big-btn', onclick: () => void make({ game: GAMES.ttt }) }, `Make a room`), h('div', { class: 'menu-sub dark small' }, `Winner gets ${pays(GAMES.ttt)}`));
+  } else {
+    makePanel.append(sizeButtons((g) => void make({ game: g })), h('div', { class: 'menu-sub dark small' }, `Winner gets ${pays(GAMES.dots3)} for Small, ${pays(GAMES.dots5)} for Big`));
+  }
 
   const rooms = h('div', { class: 'room-list' }, h('div', { class: 'menu-sub dark small' }, 'Looking for rooms…'));
   const refresh = async () => {
@@ -58,10 +72,10 @@ export function togetherScreen(nav: TogetherNav): Screen {
           : open.map((r) =>
               h(
                 'button',
-                { class: 'room-btn', onclick: () => nav.join(r.code) },
-                h('span', { class: 'room-who' }, `${r.makerName}’s room`),
+                { class: 'room-btn', onclick: () => nav.join(r) },
+                h('span', { class: 'room-who' }, r.makerName),
                 h('span', { class: 'room-code' }, showRoomCode(r.code)),
-                h('span', { class: 'room-count' }, `${r.humans} of 4`),
+                h('span', { class: 'room-count' }, `${roomGame(r)} · ${r.humans} of ${r.game ? 2 : 4}`),
               ),
             )),
     );
@@ -85,7 +99,7 @@ export function togetherScreen(nav: TogetherNav): Screen {
       note.textContent = 'A room code is a word and 2 numbers, like DUCK 42.';
       return;
     }
-    nav.join(code);
+    nav.joinCode(code);
   };
   joinBtn.addEventListener('click', joinTyped);
   input.addEventListener('keydown', (e) => {
@@ -94,10 +108,10 @@ export function togetherScreen(nav: TogetherNav): Screen {
 
   const el = page(
     'together',
-    header(() => nav.showHome(), 'Play together'),
+    header(() => nav.back(), 'Play together'),
     h('div', { class: 'panel' }, h('div', { class: 'menu-sub dark' }, 'Join a room'), rooms, h('div', { class: 'code-row' }, input, joinBtn)),
     note,
-    h('div', { class: 'panel' }, h('div', { class: 'menu-sub dark' }, 'Make a room'), h('div', { class: 'menu-sub dark small' }, 'Pick how hard the bots are'), h('div', { class: 'level-list' }, ...levelBtns)),
+    h('div', { class: 'panel' }, h('div', { class: 'menu-sub dark' }, nav.game === 'quack' ? 'Make a Quack! room' : `Make a ${nav.game === 'ttt' ? GAMES.ttt.name : GAMES.dots3.name} room`), makePanel),
   );
   return { el, destroy: () => window.clearInterval(timer) };
 }

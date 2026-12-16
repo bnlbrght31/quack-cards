@@ -4,13 +4,17 @@ import { newGame, type Difficulty } from './engine/game';
 import { openPack } from './game/collection';
 import { dayKey, daysBefore, settleDays } from './game/daily';
 import { award, addPlayer, buy, equip, removePlayer, setGame, totalWins, COINS, MAX_PLAYERS, type Player, type SavedGame } from './game/save';
+import { Boards } from './app-boards';
+import { gameDef, type GameDef, type GameId, type PageId } from './boards';
+import type { Level } from './boards/rules';
 import { SaveStore, localKeyValue, requestPersistentStorage } from './game/store';
 import { SYNC_URL } from './sync/config';
 import { QuackSync, httpApi } from './sync/quack-sync';
 import { RoomSession, isPaid, loadSavedRoom, markPaid, paidKey } from './sync/room-session';
-import { roomsApi } from './sync/rooms-api';
+import { roomsApi, type RoomEntry } from './sync/rooms-api';
 import type { RoomMsg } from './engine/room-protocol';
 import { goneScreen, lobbyScreen, seatName } from './ui/screens/lobby';
+import { knowsGame } from './ui/board-table';
 import { roomIsDealing } from './ui/deal';
 import { togetherScreen } from './ui/screens/together';
 import { Sfx } from './ui/audio';
@@ -18,7 +22,8 @@ import type { Screen } from './ui/dom';
 import { binderScreen } from './ui/screens/binder';
 import { boardScreen, type BoardTab } from './ui/screens/board';
 import { grownupsScreen } from './ui/screens/grownups';
-import { homeScreen, newGameScreen, newPlayerScreen, profilesScreen, resultScreen, type MenuNav } from './ui/screens/menus';
+import { boardGameScreen, newBoardScreen, pickGameScreen, quackScreen, updateNeededScreen, type GamesNav } from './ui/screens/games';
+import { newGameScreen, newPlayerScreen, profilesScreen, resultScreen } from './ui/screens/menus';
 import { packScreen } from './ui/screens/pack';
 import { shopScreen } from './ui/screens/shop';
 import { Table } from './ui/table';
@@ -31,15 +36,18 @@ const SEEN_KEY = 'qk-crowns-seen';
 /** A crown older than this is old news on a newly linked device: no celebration. */
 const CELEBRATE_DAYS = 3;
 
-export class App implements MenuNav {
+export class App implements GamesNav {
   store = new SaveStore();
   sfx = new Sfx();
   sync = new QuackSync(this.store, SYNC_URL ? httpApi(SYNC_URL) : null);
   private current: Screen | null = null;
-  private homeShowing = false;
+  /** Redraws the game page on screen, if one is (its Play together button may appear). */
+  private refreshPage: (() => void) | null = null;
+  private boards = new Boards(this);
   // Play together
   private rooms = SYNC_URL ? roomsApi(SYNC_URL) : null;
   private roomsOk = false;
+  private tablesOk = false;
   private session: RoomSession | null = null;
   /** Which room screen is showing (null = none, or the kid went elsewhere). */
   private roomScreen: 'lobby' | 'table' | 'result' | null = null;
@@ -62,11 +70,12 @@ export class App implements MenuNav {
     this.sync.subscribe((st) => {
       if (st.kind === 'ok') {
         this.settle();
-        if (!this.roomsOk) void this.checkRooms();
+        void this.checkRooms();
       }
     });
     if (this.sync.code) void this.sync.syncNow();
     document.addEventListener('visibilitychange', () => {
+      this.boards.visible(document.visibilityState === 'visible');
       if (document.visibilityState !== 'visible') return;
       this.settle();
       if (this.sync.code) void this.sync.syncNow();
@@ -108,8 +117,8 @@ export class App implements MenuNav {
     localKeyValue.set(SEEN_KEY, JSON.stringify([...seen].slice(-200)));
   }
 
-  private show(screen: Screen): void {
-    this.homeShowing = false;
+  show(screen: Screen): void {
+    this.refreshPage = null;
     this.current?.destroy?.();
     this.current = screen;
     this.root.replaceChildren(screen.el);
@@ -144,6 +153,7 @@ export class App implements MenuNav {
       this.openRoom(saved.room, undefined, saved.token);
       return;
     }
+    if (this.boards.resumeTable(id)) return;
     this.showHome();
   }
 
@@ -164,6 +174,7 @@ export class App implements MenuNav {
     this.playerId = null;
     this.session?.stop();
     this.session = null;
+    this.boards.stop();
     this.roomScreen = null;
     this.show(profilesScreen(this));
   }
@@ -175,16 +186,62 @@ export class App implements MenuNav {
   showHome(): void {
     if (!this.playerId || !this.players().some((p) => p.id === this.playerId)) return this.showProfiles();
     this.settle();
-    // Home means out of the room (a bot takes the seat if a game starts).
-    if (this.session) {
-      this.session.leave();
-      this.session = null;
-      this.roomTable = null;
-    }
+    this.leaveRooms();
+    this.show(pickGameScreen(this));
+    void this.checkRooms();
+  }
+
+  /** The menus mean out of any room (a bot takes the seat in a game). */
+  private leaveRooms(): void {
+    this.session?.leave();
+    this.session = null;
+    this.roomTable = null;
     this.roomScreen = null;
-    this.show(homeScreen(this));
-    this.homeShowing = true;
-    if (!this.roomsOk) void this.checkRooms();
+    this.boards.leave();
+  }
+
+  showQuack(): void {
+    this.leaveRooms();
+    this.show(quackScreen(this));
+    this.refreshPage = () => this.showQuack();
+    void this.checkRooms();
+  }
+
+  // ---- board games -----------------------------------------------------------------------------
+
+  get familyCode(): string | null {
+    return this.sync.code;
+  }
+
+  showGame(page: PageId): void {
+    this.leaveRooms();
+    this.show(boardGameScreen(this, page));
+    this.refreshPage = () => this.showGame(page);
+    void this.checkRooms();
+  }
+
+  hasSavedBoard(page: PageId): boolean {
+    return this.boards.saved(page) !== null;
+  }
+
+  resumeBoard(page: PageId): void {
+    this.boards.resume(page);
+  }
+
+  showNewBoard(page: PageId): void {
+    this.show(newBoardScreen(this, page));
+  }
+
+  startBoard(id: GameId, level: Level): void {
+    this.boards.start(id, level);
+  }
+
+  canPlayTables(): boolean {
+    return this.tablesOk && this.canPlayTogether();
+  }
+
+  showTablesTogether(page: PageId): void {
+    this.openTogether(page);
   }
 
   // ---- Play together ---------------------------------------------------------------------------
@@ -193,35 +250,65 @@ export class App implements MenuNav {
     return this.roomsOk && !!this.sync.code && !!this.rooms;
   }
 
-  /** Whether the family's sync server has rooms (an older one doesn't); shows the button when it does. */
+  /** Whether the family's sync server has rooms and tables (an older one doesn't); shows the buttons when it does. */
   private async checkRooms(): Promise<void> {
     const code = this.sync.code;
-    const ok = !!(code && this.rooms && (await this.rooms.list(code)) !== null);
-    if (ok === this.roomsOk) return;
-    this.roomsOk = ok;
-    if (this.homeShowing) this.showHome();
+    if (this.roomsOk && this.tablesOk) return;
+    const has = async (which: 'rooms' | 'tables') => !!(code && this.rooms && (await this.rooms.list(code, which)) !== null);
+    const [rooms, tables] = await Promise.all([this.roomsOk || has('rooms'), this.tablesOk || has('tables')]);
+    if (rooms === this.roomsOk && tables === this.tablesOk) return;
+    this.roomsOk = rooms;
+    this.tablesOk = tables;
+    this.refreshPage?.();
   }
 
   showTogether(): void {
+    this.openTogether('quack');
+  }
+
+  /** The family's open rooms for every game, or null when they can't be reached. */
+  private async allRooms(): Promise<RoomEntry[] | null> {
+    const code = this.sync.code;
+    if (!this.rooms || !code) return null;
+    const [cards, tables] = await Promise.all([this.rooms.list(code), this.tablesOk ? this.rooms.list(code, 'tables') : []]);
+    return cards && [...cards, ...(tables ?? [])];
+  }
+
+  private joinRoom(r: RoomEntry): void {
+    if (!r.game) this.openRoom(r.code);
+    else if (knowsGame(r.game)) this.boards.open(r.code);
+    else this.show(updateNeededScreen(() => this.showHome()));
+  }
+
+  private openTogether(game: 'quack' | PageId): void {
     this.roomScreen = null;
-    this.show(
-      togetherScreen({
-        showHome: () => this.showHome(),
-        list: async () => (this.rooms && this.sync.code ? this.rooms.list(this.sync.code) : null),
-        join: (code) => this.openRoom(code),
-        make: async (level) => {
-          if (!this.rooms || !this.sync.code) return 'Play together needs the family link (Grown-ups).';
-          const r = await this.rooms.make(this.sync.code, this.player().name);
-          if ('room' in r) {
-            this.openRoom(r.room, { level });
-            return null;
-          }
-          if (r.error === 'too-many') return 'Your family already has 4 rooms open. Join one instead!';
-          if (r.error === 'offline') return 'Can’t reach the internet right now.';
-          return 'Couldn’t make a room. Try again?';
-        },
-      }),
-    );
+    const here = togetherScreen({
+      game,
+      back: () => (game === 'quack' ? this.showQuack() : this.showGame(game)),
+      list: () => this.allRooms(),
+      join: (r) => this.joinRoom(r),
+      joinCode: async (code) => {
+        const found = (await this.allRooms())?.find((r) => r.code === code);
+        // Gone back, or started something else, while we looked.
+        if (this.current !== here) return;
+        this.joinRoom(found ?? { code, makerName: '', humans: 0, phase: 'lobby' });
+      },
+      make: async (what) => {
+        if (!this.rooms || !this.sync.code) return 'Play together needs the family link (Grown-ups).';
+        const g: GameDef | null = 'game' in what ? gameDef(what.game.id) : null;
+        const r = await this.rooms.make(this.sync.code, this.player().name, g?.id);
+        if (this.current !== here) return null;
+        if ('room' in r) {
+          if (g) this.boards.open(r.room, { game: g.id });
+          else if ('level' in what) this.openRoom(r.room, { level: what.level });
+          return null;
+        }
+        if (r.error === 'too-many') return 'Your family already has 4 rooms open. Join one instead!';
+        if (r.error === 'offline') return 'Can’t reach the internet right now.';
+        return 'Couldn’t make a room. Try again?';
+      },
+    });
+    this.show(here);
   }
 
   private openRoom(room: string, make?: { level: Difficulty }, token?: string): void {

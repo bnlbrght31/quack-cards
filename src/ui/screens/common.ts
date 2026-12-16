@@ -1,5 +1,7 @@
 // Bits every menu screen shares.
 import { FRIEND_NAMES, type FriendId } from '../../engine/cards';
+import type { Difficulty } from '../../engine/game';
+import { showRoomCode } from '../../engine/room-protocol';
 import { isComplete } from '../../game/collection';
 import { balance, fmtCoins, type Player } from '../../game/save';
 import { faceUrl } from '../card-view';
@@ -84,4 +86,37 @@ export function confirmBox(root: HTMLElement, title: string, text: string, yes: 
     ),
   );
   root.append(box);
+}
+
+/** How hard the bots are, with the friend who stands for each. */
+export const LEVELS: { d: Difficulty; label: string; face: FriendId }[] = [
+  { d: 'easy', label: 'Easy', face: 'cow' },
+  { d: 'medium', label: 'Medium', face: 'mono' },
+  { d: 'hard', label: 'Hard', face: 'bull' },
+];
+
+/** A room's code in big letters, to read out or text. */
+export function codeCard(code: string, hint: string): HTMLElement {
+  return h(
+    'div',
+    { class: 'code-card' },
+    h('div', { class: 'code-label' }, 'Room code'),
+    h('div', { class: 'code-big', 'aria-label': `Room code ${showRoomCode(code).split('').join(' ')}` }, showRoomCode(code)),
+    h('div', { class: 'code-hint' }, hint),
+  );
+}
+
+/** Coins just won, counting up into the player's total (`total` already includes them). */
+export function coinsWon(total: number, coins: number): HTMLElement {
+  const start = total - coins;
+  const count = h('span', {}, fmtCoins(start));
+  const el = h('div', { class: 'result-coins' }, h('div', { class: 'earned' }, `+${fmtCoins(coins)} 🪙`), h('div', { class: 'coin-pill' }, '🪙 ', count));
+  const t0 = performance.now();
+  const step = (t: number) => {
+    const k = Math.min(1, (t - t0 - 400) / 900);
+    count.textContent = fmtCoins(start + Math.max(0, Math.round(coins * k)));
+    if (k < 1 && el.isConnected !== false) requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+  return el;
 }

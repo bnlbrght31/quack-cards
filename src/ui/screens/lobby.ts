@@ -1,9 +1,9 @@
 // A Play together room before (and between) games: the room code to read out, the four seats around
 // a table (you at the bottom, your teammate across), and Start for the person who made it.
 import { FRIEND_NAMES } from '../../engine/cards';
-import { showRoomCode, type RoomMsg } from '../../engine/room-protocol';
+import type { RoomMsg } from '../../engine/room-protocol';
 import { h, type Screen } from '../dom';
-import { friendFace, header, page } from './common';
+import { codeCard, friendFace, header, page } from './common';
 
 export interface LobbyNav {
   connected(): boolean;
@@ -64,13 +64,7 @@ export function lobbyScreen(nav: LobbyNav, msg: RoomMsg | null): Screen {
     'lobby',
     header(() => nav.leave(), 'Play together'),
     nav.connected() ? null : h('div', { class: 'lobby-offline', role: 'status' }, 'Reconnecting…'),
-    h(
-      'div',
-      { class: 'code-card' },
-      h('div', { class: 'code-label' }, 'Room code'),
-      h('div', { class: 'code-big', 'aria-label': `Room code ${showRoomCode(msg.code).split('').join(' ')}` }, showRoomCode(msg.code)),
-      h('div', { class: 'code-hint' }, `Others tap Play together → Join · Bots: ${LEVEL_NAME[msg.level]}`),
-    ),
+    codeCard(msg.code, `Others tap Play together → Join · Bots: ${LEVEL_NAME[msg.level]}`),
     h('div', { class: 'lobby-table' }, h('div', { class: 'lobby-felt' }, friendFace('captain', 40, 'happy')), ...[0, 1, 2, 3].map(seatEl)),
     lobby ? h('div', { class: 'menu-sub small' }, 'Sitting across from someone makes you a team.') : null,
     h('div', { class: 'home-buttons' }, action, h('button', { class: 'big-btn alt', onclick: () => nav.leave() }, 'Leave room')),
@@ -86,7 +80,7 @@ export function seatName(s: RoomMsg['seats'][number]): string {
 
 const GONE_TEXT = {
   'not-found': 'That room isn’t open. Check the code?',
-  full: 'That room is full (4 players).',
+  full: 'That room is full.',
   started: 'That game already started. Ask for a new room!',
   closed: 'The room closed.',
 } as const;

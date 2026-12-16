@@ -1,10 +1,9 @@
 // Who's playing, new player, home, new game and the result screen.
 import { FRIENDS, FRIEND_NAMES, type FriendId } from '../../engine/cards';
 import { teamPoints, type Difficulty } from '../../engine/game';
-import { CARDS, cardCounts, unopenedPacks } from '../../game/collection';
 import { COINS, DAILY_PRIZE, MAX_NAME_LENGTH, balance, fmtCoins, type Player, type SavedGame } from '../../game/save';
 import { h, type Screen } from '../dom';
-import { coinPill, friendFace, header, holdButton, page, playerFace } from './common';
+import { LEVELS, coinPill, coinsWon, friendFace, header, holdButton, page, playerFace } from './common';
 
 export interface MenuNav {
   players(): Player[];
@@ -15,7 +14,10 @@ export interface MenuNav {
   addPlayer(name: string, avatar: FriendId): void;
   showProfiles(): void;
   showNewPlayer(): void;
+  /** The game picker. */
   showHome(): void;
+  /** The card game's own page. */
+  showQuack(): void;
   showNewGame(): void;
   startGame(d: Difficulty, teammate: FriendId): void;
   resumeGame(): void;
@@ -33,7 +35,7 @@ export interface MenuNav {
   showTogether(): void;
 }
 
-function logo(): HTMLElement {
+export function logo(): HTMLElement {
   return h('div', { class: 'logo' }, friendFace('captain', 64, 'happy'), h('span', { class: 'logo-text' }, 'Quack!'));
 }
 
@@ -81,7 +83,7 @@ export function newPlayerScreen(nav: MenuNav): Screen {
   };
 }
 
-function crownNotice(nav: MenuNav, days: string[]): HTMLElement {
+export function crownNotice(nav: MenuNav, days: string[]): HTMLElement {
   const n = days.length;
   const box = h(
     'div',
@@ -107,49 +109,6 @@ function dayName(day: string): string {
   yesterday.setDate(yesterday.getDate() - 1);
   return date.toDateString() === yesterday.toDateString() ? 'yesterday' : DAY_NAMES[date.getDay()];
 }
-
-export function homeScreen(nav: MenuNav): Screen {
-  const p = nav.player();
-  const saved = nav.savedGame();
-  const packs = unopenedPacks(p).length;
-  const found = cardCounts(p).size;
-  const crowns = nav.unseenCrowns();
-  return {
-    el: page(
-      'home',
-      h(
-        'div',
-        { class: 'menu-head' },
-        h('button', { class: 'me-btn', 'aria-label': 'Switch player', onclick: () => nav.showProfiles() }, playerFace(p, 36), h('span', {}, p.name)),
-        h('span'),
-        coinPill(p),
-      ),
-      logo(),
-      h(
-        'div',
-        { class: 'home-buttons' },
-        saved ? h('button', { class: 'big-btn', onclick: () => nav.resumeGame() }, '▶ Keep playing') : null,
-        h('button', { class: saved ? 'big-btn alt' : 'big-btn', onclick: () => nav.showNewGame() }, saved ? 'New game' : '▶ Play'),
-        nav.canPlayTogether() ? h('button', { class: 'big-btn together-btn', onclick: () => nav.showTogether() }, '👫 Play together') : null,
-        packs ? h('button', { class: 'big-btn pack-btn', onclick: () => nav.showPack() }, `📦 Open pack${packs > 1 ? ` (${packs})` : ''}`) : null,
-        h(
-          'div',
-          { class: 'home-row three' },
-          h('button', { class: 'tile-btn', onclick: () => nav.showShop() }, h('span', { class: 'tile-icon' }, '🛍️'), 'Shop'),
-          h('button', { class: 'tile-btn', onclick: () => nav.showBinder() }, h('span', { class: 'tile-icon' }, '📒'), 'Binder', h('span', { class: 'tile-sub' }, `${found}/${CARDS.length}`)),
-          h('button', { class: 'tile-btn', onclick: () => nav.showBoard() }, h('span', { class: 'tile-icon' }, '🏆'), 'Leaders'),
-        ),
-      ),
-      crowns.length ? crownNotice(nav, crowns) : null,
-    ),
-  };
-}
-
-const LEVELS: { d: Difficulty; label: string; face: FriendId }[] = [
-  { d: 'easy', label: 'Easy', face: 'cow' },
-  { d: 'medium', label: 'Medium', face: 'mono' },
-  { d: 'hard', label: 'Hard', face: 'bull' },
-];
 
 export function newGameScreen(nav: MenuNav): Screen {
   const me = nav.player();
@@ -187,7 +146,7 @@ export function newGameScreen(nav: MenuNav): Screen {
     );
   };
   showLevels();
-  return { el: page('new-game', header(() => nav.showHome(), 'New game', coinPill(me)), body) };
+  return { el: page('new-game', header(() => nav.showQuack(), 'New game', coinPill(me)), body) };
 }
 
 export interface ResultOptions {
@@ -203,7 +162,6 @@ export function resultScreen(nav: MenuNav, g: SavedGame, won: boolean, coins: nu
   const faces = won
     ? h('div', { class: 'result-faces' }, friendFace(me.avatar, 84, 'happy'), friendFace(g.teammate, 84, 'happy'))
     : h('div', { class: 'result-faces' }, friendFace(g.opponents[0], 72, 'happy'), friendFace(g.opponents[1], 72, 'happy'));
-  const count = h('span', {}, fmtCoins(balance(me) - coins));
   // Nobody went out: the game clock ended it, on points.
   const onClock = opts.clock !== undefined ? opts.clock !== null : g.state.hands.every((hand) => hand.length > 0);
   const [ours, theirs] = opts.clock ?? teamPoints(g.state);
@@ -215,21 +173,10 @@ export function resultScreen(nav: MenuNav, g: SavedGame, won: boolean, coins: nu
     faces,
     onClock ? h('div', { class: 'result-clock' }, `⏱️ Time’s up! Your team ${ours} points · ${them1} & ${them2} ${theirs}${ours === theirs ? '. Tied, so fewer cards won.' : ''}`) : null,
     won
-      ? h('div', { class: 'result-coins' }, h('div', { class: 'earned' }, `+${fmtCoins(coins)} 🪙`), h('div', { class: 'coin-pill' }, '🪙 ', count))
+      ? coinsWon(balance(me), coins)
       : h('div', { class: 'menu-sub' }, `${them1} and ${them2} won this one. Try again!`),
     newPack ? h('button', { class: 'big-btn pack-btn new-pack', onclick: () => nav.showPack() }, '📦 New pack! Open it') : null,
     h('div', { class: 'home-buttons' }, h('button', { class: newPack ? 'big-btn alt' : 'big-btn', onclick: again }, opts.againLabel ?? 'Play again'), h('button', { class: 'big-btn alt', onclick: () => nav.showHome() }, 'Home')),
   );
-  if (won) {
-    // Count the coins up into the total.
-    const start = balance(me) - coins;
-    const t0 = performance.now();
-    const step = (t: number) => {
-      const k = Math.min(1, (t - t0 - 400) / 900);
-      count.textContent = fmtCoins(start + Math.max(0, Math.round(coins * k)));
-      if (k < 1 && el.isConnected !== false) requestAnimationFrame(step);
-    };
-    requestAnimationFrame(step);
-  }
   return { el };
 }
