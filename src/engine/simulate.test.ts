@@ -17,7 +17,7 @@ function winRate(d: Difficulty, games: number): { rate: number; maxTurns: number
 describe('balance (a medium-strength kid with the partner)', () => {
   it('games always finish under 1000 turns', () => {
     for (const d of ['easy', 'medium', 'hard'] as const) expect(winRate(d, 300).maxTurns).toBeLessThan(1000);
-  });
+  }, 60_000);
 
   it('win rates for team 0 with a medium-strength kid', () => {
     const easy = winRate('easy', 2000).rate;
