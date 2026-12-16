@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { newGame } from '../engine/game';
 import {
+  awardCoins,
   COINS,
   fmtCoins,
   addPlayer,
@@ -43,6 +44,14 @@ describe('players', () => {
 });
 
 describe('coins', () => {
+  it('awardCoins pays coins and counts in the daily race, but is not a win', () => {
+    const before = addPlayer(emptySave(), 'Sam', 'cow', '2026-12-16T00:00:00Z', 'p1');
+    const p = awardCoins(before, 'p1', 500, '2026-12-16').players[0];
+    expect(lifetimeCoins(p)).toBe(500);
+    expect(Object.values(p.daily['2026-12-16'])).toEqual([500]);
+    expect(totalWins(p)).toBe(0);
+  });
+
   it('award adds 1,000/5,000/10,000 for a win', () => {
     expect(COINS).toEqual({ easy: 1000, medium: 5000, hard: 10000 });
     let s = withKid();

@@ -117,18 +117,23 @@ export function removePlayer(save: SaveData, id: string, now: string): SaveData 
   return { ...save, players: save.players.filter((p) => p.id !== id), deleted: { ...save.deleted, [id]: now }, games };
 }
 
-/** A win: the difficulty's coins and one win, counted on this device (and toward `day`'s race). */
-export function award(save: SaveData, id: string, d: Difficulty, day: string = dayKey(new Date())): SaveData {
+/** Coins won, counted on this device (and toward `day`'s race). Not a win: no pack progress. */
+export function awardCoins(save: SaveData, id: string, coins: number, day: string = dayKey(new Date())): SaveData {
   const dev = deviceKey(save);
   return updatePlayer(save, id, (p) => {
     const today = p.daily[day] ?? {};
     return {
       ...p,
-      earned: { ...p.earned, [dev]: (p.earned[dev] ?? 0) + COINS[d] },
-      wins: { ...p.wins, [dev]: (p.wins[dev] ?? 0) + 1 },
-      daily: keepRecent({ ...p.daily, [day]: { ...today, [dev]: (today[dev] ?? 0) + COINS[d] } }, day),
+      earned: { ...p.earned, [dev]: (p.earned[dev] ?? 0) + coins },
+      daily: keepRecent({ ...p.daily, [day]: { ...today, [dev]: (today[dev] ?? 0) + coins } }, day),
     };
   });
+}
+
+/** A card game win: the difficulty's coins and one win (wins earn packs). */
+export function award(save: SaveData, id: string, d: Difficulty, day: string = dayKey(new Date())): SaveData {
+  const dev = deviceKey(save);
+  return updatePlayer(awardCoins(save, id, COINS[d], day), id, (p) => ({ ...p, wins: { ...p.wins, [dev]: (p.wins[dev] ?? 0) + 1 } }));
 }
 
 /** Buy an item, or null when it's unknown, already owned or too expensive. */
