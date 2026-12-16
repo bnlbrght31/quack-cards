@@ -10,6 +10,7 @@ import type { GameMsg, SeatlessAction } from '../engine/room-protocol';
 import type { SavedGame } from '../game/save';
 import type { Sfx } from './audio';
 import { cardBack, cardFace, CARD_RATIO, faceUrl } from './card-view';
+import { DEAL_FLY_MS, DEAL_GAP_MS, FLIP_MS, RIFFLE_MS, RIFFLES, dealOrder } from './deal';
 import { h, type Screen } from './dom';
 import { fanPositions, fanLayout } from './fan';
 import { tableClass } from './themes';
@@ -20,6 +21,8 @@ export interface TableCtx {
   back: string;
   table: string;
   sfx: Sfx;
+  /** A brand new game: open with the shuffle and deal. */
+  deal?: boolean;
   onSave(g: SavedGame): void;
   onEnd(g: SavedGame, winnerTeam: number): void;
   onLeave(): void;
@@ -79,6 +82,9 @@ export class Table implements Screen {
   /** Play together: room updates waiting to be shown, in order. */
   private inbox: { msg: GameMsg; done?: { team: number }; at: number }[] = [];
   private pumping = false;
+  /** While the cards are being dealt: how many each seat has so far. Null once the game is on. */
+  private dealt: number[] | null = null;
+  private dealWord = 'Shuffling…';
 
   constructor(
     private g: SavedGame,
@@ -86,6 +92,7 @@ export class Table implements Screen {
   ) {
     this.s = g.state;
     this.clockLeft = g.clockMs ?? GAME_CLOCK_MS;
+    if (ctx.deal && !matchMedia('(prefers-reduced-motion: reduce)').matches) this.dealt = [0, 0, 0, 0];
     this.el = this.build();
     requestAnimationFrame(() => {
       if (this.dead) return;
@@ -113,7 +120,7 @@ export class Table implements Screen {
     // Capped, so a locked phone or a hidden tab doesn't eat the clock.
     const dt = Math.min(1000, now - this.lastTick);
     this.lastTick = now;
-    if (this.dead || this.s.winner !== null || document.hidden) return;
+    if (this.dead || this.dealt || this.s.winner !== null || document.hidden) return;
     this.clockLeft = Math.max(0, this.clockLeft - dt);
     this.showClock();
     if (this.clockLeft === 0 && !this.ctx.remote) {
@@ -138,7 +145,8 @@ export class Table implements Screen {
   }
 
   private showClock(): void {
-    const secs = Math.ceil(this.clockLeft / 1000);
+    // A room's clock starts with the deal on top; nobody needs to see 3:03.
+    const secs = Math.ceil(Math.min(this.clockLeft, GAME_CLOCK_MS) / 1000);
     this.clockEl.textContent = `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}`;
     this.clockEl.classList.toggle('low', secs <= 30);
     this.clockEl.setAttribute('aria-label', `${secs} seconds left in the game`);
@@ -267,20 +275,13 @@ export class Table implements Screen {
     const mine = s.turn === 0 && this.pick !== null;
     const playable = new Set(mine ? legalPlays(s, 0).map((c) => c.id) : []);
 
-    // Leave room for the outer cards' tilt so the fan never pokes off the screen.
-    const handWidth = (this.fanEls[0].clientWidth || this.el.clientWidth) - z.lg;
-    this.renderFan(0, sortHand(s.hands[0]), { w: z.lg, faceUp: true, playable, mine, width: handWidth });
-    this.renderFan(2, sortHand(s.hands[2]), { w: z.md, faceUp: true, width: Math.min(this.el.clientWidth * 0.7, 300) });
-    for (const seat of [1, 3]) {
-      const side = this.fanEls[seat].parentElement as HTMLElement;
-      const length = Math.max(120, side.clientHeight || 200);
-      this.renderFan(seat, s.hands[seat], { w: z.sm, faceUp: false, width: length });
-    }
+    for (let seat = 0; seat < 4; seat++) this.renderHand(seat, mine, playable);
 
     // Piles.
     this.deckEl.replaceChildren(cardBack(this.ctx.back, z.pile));
     this.deckEl.classList.toggle('can-draw', mine && s.pending === 0 && s.drawn === null && playable.size === 0);
     this.discardEl.replaceChildren(cardFace(topCard(s), z.pile));
+    this.discardEl.style.visibility = this.colorDot.style.visibility = this.dealt ? 'hidden' : '';
     this.discardEl.dataset.color = s.color;
     this.colorDot.dataset.color = s.color;
     this.colorDot.replaceChildren(h('img', { src: faceUrl(COLOR_FRIEND[s.color]), alt: `${COLOR_WORD[s.color]} in play` }));
@@ -288,10 +289,11 @@ export class Table implements Screen {
     this.badgeEl.textContent = `+${s.pending}`;
     this.arrowEl.textContent = s.dir === 1 ? '↻' : '↺';
 
-    for (let seat = 0; seat < 4; seat++) this.seatEls[seat].classList.toggle('active', s.turn === seat && s.winner === null);
-    (this.el.querySelector('.who-0') as HTMLElement).classList.toggle('active', s.turn === 0 && s.winner === null);
+    const on = s.winner === null && !this.dealt;
+    for (let seat = 0; seat < 4; seat++) this.seatEls[seat].classList.toggle('active', s.turn === seat && on);
+    (this.el.querySelector('.who-0') as HTMLElement).classList.toggle('active', s.turn === 0 && on);
     this.statusEl.textContent = this.statusText();
-    this.statusEl.classList.toggle('mine', s.turn === 0);
+    this.statusEl.classList.toggle('mine', s.turn === 0 && !this.dealt);
     this.keepBtn.hidden = !(mine && s.drawn !== null);
 
     const canQuack = (this.pick !== null || this.quackWait !== null) && s.hands[0].length <= 2 && !s.quacked[0];
@@ -301,8 +303,24 @@ export class Table implements Screen {
     this.quackBtn.classList.toggle('done', s.quacked[0] && s.hands[0].length <= 2);
   }
 
+  private renderHand(seat: number, mine = false, playable?: Set<number>): void {
+    const z = this.sizes();
+    const hand = this.dealt ? this.s.hands[seat].slice(0, this.dealt[seat]) : this.s.hands[seat];
+    if (seat === 0) {
+      // Leave room for the outer cards' tilt so the fan never pokes off the screen.
+      const width = (this.fanEls[0].clientWidth || this.el.clientWidth) - z.lg;
+      this.renderFan(0, sortHand(hand), { w: z.lg, faceUp: true, playable, mine, width });
+    } else if (seat === 2) {
+      this.renderFan(2, sortHand(hand), { w: z.md, faceUp: true, width: Math.min(this.el.clientWidth * 0.7, 300) });
+    } else {
+      const side = this.fanEls[seat].parentElement as HTMLElement;
+      this.renderFan(seat, hand, { w: z.sm, faceUp: false, width: Math.max(120, side.clientHeight || 200) });
+    }
+  }
+
   private statusText(): string {
     const s = this.s;
+    if (this.dealt) return this.dealWord;
     if (s.winner !== null) return s.winner === 0 ? 'Your team wins!' : 'So close!';
     if (s.turn !== 0) return `${this.name(s.turn)} is thinking…`;
     if (this.quackWait) return 'Quick! Tap Quack!';
@@ -344,7 +362,65 @@ export class Table implements Screen {
 
   // ---- the game loop ------------------------------------------------------------------------
 
+  /** Open a new game: riffle the deck, deal around the table, turn over the first card. */
+  private async deal(): Promise<void> {
+    const dealt = this.dealt;
+    if (!dealt) return;
+    const { sfx } = this.ctx;
+    this.render();
+    for (let i = 0; i < RIFFLES && !this.dead; i++) {
+      sfx.shuffle();
+      await this.riffle();
+    }
+    this.dealWord = 'Dealing…';
+    this.render();
+    const order = dealOrder(this.s.hands.map((x) => x.length), this.s.turn);
+    await Promise.all(
+      order.map(async (seat, i) => {
+        await sleep(i * DEAL_GAP_MS);
+        if (this.dead) return;
+        sfx.flick();
+        await this.fly(this.deckEl, this.fanEls[seat], cardBack(this.ctx.back, this.sizes().md), DEAL_FLY_MS);
+        dealt[seat]++;
+        if (!this.dead) this.renderHand(seat);
+      }),
+    );
+    if (this.dead) return;
+    this.dealt = null;
+    sfx.swap();
+    this.render();
+    await this.discardEl.firstElementChild
+      ?.animate([{ transform: 'translateX(-110%) rotateY(90deg)' }, { transform: 'translateX(0) rotateY(0) rotate(5deg)' }], { duration: FLIP_MS, easing: 'ease-out' })
+      .finished.catch(() => undefined);
+  }
+
+  /** The deck splits in two and the halves slide back together, card by card. */
+  private async riffle(): Promise<void> {
+    const host = this.el.getBoundingClientRect();
+    const at = this.deckEl.getBoundingClientRect();
+    const w = this.sizes().pile;
+    const cards = Array.from({ length: 8 }, (_, i) => {
+      const card = cardBack(this.ctx.back, w);
+      card.classList.add('flying');
+      card.style.left = `${at.left - host.left}px`;
+      card.style.top = `${at.top - host.top}px`;
+      this.layer.append(card);
+      const side = i % 2 ? 1 : -1;
+      const out = `translate(${side * w * 0.6}px, ${-i * 2}px) rotate(${side * 10}deg)`;
+      // The bottom cards fall first, so the halves weave together.
+      const back = 0.55 + i * 0.055;
+      const anim = card.animate(
+        [{ transform: 'none' }, { transform: out, offset: 0.35 }, { transform: out, offset: back - 0.1 }, { transform: 'none', offset: back }, { transform: 'none' }],
+        { duration: RIFFLE_MS, easing: 'ease-in-out' },
+      );
+      return { card, done: anim.finished.catch(() => undefined) };
+    });
+    await Promise.all(cards.map((c) => c.done));
+    for (const c of cards) c.card.remove();
+  }
+
   private async run(): Promise<void> {
+    await this.deal();
     while (!this.dead && this.s.winner === null) {
       if (this.clockLeft === 0) {
         await this.act({ type: 'timeUp' });
@@ -405,6 +481,8 @@ export class Table implements Screen {
       const before = this.s;
       this.s = msg.view;
       this.g = { ...this.g, state: msg.view };
+      await this.deal();
+      if (this.dead) return;
       if (msg.events.length) {
         this.busy = true;
         await this.playback(before, msg.events);

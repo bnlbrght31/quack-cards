@@ -70,6 +70,8 @@ export const CHALLENGE_PENALTY = 2;
 /** The game clock, and each kid's time to move. */
 export const GAME_CLOCK_MS = 3 * 60_000;
 export const TURN_MS = 10_000;
+/** How long a room waits for the shuffle-and-deal animation before its clocks start. */
+export const DEAL_MS = 3000;
 /** How long you have to tap Quack! after going down to one card. */
 export const QUACK_GRACE_MS = { easy: 4000, medium: 2500, hard: 1500 } as const;
 

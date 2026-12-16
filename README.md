@@ -28,6 +28,7 @@ node tools/render-icons.mjs   # redraw the Home Screen icons (macOS + Chrome)
 | Shop items and prices | `src/game/shop.ts` |
 | Quack! grace window per difficulty | `QUACK_GRACE_MS` in `src/engine/game.ts` |
 | Game clock (3:00), time per turn (10 s), card points when time runs out | `GAME_CLOCK_MS`, `TURN_MS`, `cardPoints` in `src/engine/game.ts` |
+| Shuffle and deal at the start: speed of each part | `src/ui/deal.ts` (the whole thing must fit in `DEAL_MS`, `src/engine/game.ts`, which is how long a Play together room waits for it) |
 | Hand order (by color) | `sortHand` in `src/engine/cards.ts` |
 | Play together: room codes, messages | `src/engine/room-protocol.ts` (then `npm run copy-quack` in Plushie Blast's `worker/`) |
 | Play together: bots, timers, closing rooms | Plushie Blast `worker/src/quack/room.ts` (redeploy the Worker) |
