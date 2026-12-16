@@ -112,6 +112,11 @@ export class Sfx {
     this.sweep(700, 2600, 0.14, 0.18);
   }
 
+  /** A card flicked off the deck. */
+  flick(): void {
+    this.sweep(2600, 1300, 0.05, 0.1, 1);
+  }
+
   /** "Uh-uh" when a swap makes no match. */
   invalid(): void {
     const a = this.ready();

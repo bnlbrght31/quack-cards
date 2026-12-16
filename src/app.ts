@@ -11,6 +11,7 @@ import { RoomSession, isPaid, loadSavedRoom, markPaid, paidKey } from './sync/ro
 import { roomsApi } from './sync/rooms-api';
 import type { RoomMsg } from './engine/room-protocol';
 import { goneScreen, lobbyScreen, seatName } from './ui/screens/lobby';
+import { roomIsDealing } from './ui/deal';
 import { togetherScreen } from './ui/screens/together';
 import { Sfx } from './ui/audio';
 import type { Screen } from './ui/dom';
@@ -334,6 +335,7 @@ export class App implements MenuNav {
       back: me.equipped.back,
       table: me.equipped.table,
       sfx: this.sfx,
+      deal: roomIsDealing(msg.game.clockLeft),
       onSave: () => {},
       onLeave: () => this.showHome(),
       onEnd: () => {
@@ -439,7 +441,7 @@ export class App implements MenuNav {
     const shuffled = [...others].sort(() => Math.random() - 0.5);
     const g: SavedGame = { state: newGame(Math.floor(Math.random() * 2 ** 31)), difficulty: d, teammate, opponents: [shuffled[0], shuffled[1]] };
     this.store.update((s) => setGame(s, me.id, g));
-    this.openTable(g);
+    this.openTable(g, true);
   }
 
   resumeGame(): void {
@@ -448,7 +450,7 @@ export class App implements MenuNav {
     else this.showHome();
   }
 
-  private openTable(g: SavedGame): void {
+  private openTable(g: SavedGame, deal = false): void {
     const me = this.player();
     const id = me.id;
     this.show(
@@ -458,6 +460,7 @@ export class App implements MenuNav {
         back: me.equipped.back,
         table: me.equipped.table,
         sfx: this.sfx,
+        deal,
         onSave: (next) => this.store.update((s) => setGame(s, id, next)),
         onLeave: () => this.showHome(),
         onEnd: (end, team) => {
