@@ -113,7 +113,8 @@ time and beat Hard at least 1 match in 5.
 - **Play again** starts when both have tapped it; the first to tap sees "Waiting for …". If the other
   player has left, it offers Home.
 - A win is paid once per game, on the winner's phone, even after a reconnect.
-- Rooms close 2 minutes after the last person goes, and after 3 hours whatever happens.
+- A game's room closes 2 minutes after the last person goes. A room still waiting for its second
+  player waits 10, so the maker can leave the app to text the code. Nothing lasts past 3 hours.
 
 ## How it's built
 
