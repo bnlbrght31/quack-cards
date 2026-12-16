@@ -1,10 +1,10 @@
-// A phone's connection to one Play together room. It keeps the WebSocket up (reconnecting with a
+// A phone's connection to one Play together room (or a two-player table, with its own path and key). It keeps the WebSocket up (reconnecting with a
 // growing wait when it drops), says hello with the seat token it was given so it gets its own seat
 // back, and remembers the room so reopening the app goes straight back in. The room is the truth:
 // nothing is queued while offline; on reconnect the room sends the whole picture again.
 import type { FriendId } from '../engine/cards';
 import type { Difficulty } from '../engine/game';
-import type { ClientMsg, RoomMsg, ServerMsg } from '../engine/room-protocol';
+import type { ClientMsg, GoneMsg, RoomMsg } from '../engine/room-protocol';
 import type { KeyValue } from '../game/store';
 import { roomsApi } from './rooms-api';
 
@@ -23,15 +23,16 @@ export interface SavedRoom {
   playerId: string;
 }
 
-export type SessionEvent = ServerMsg | { t: 'status'; connected: boolean };
+export type SessionEvent<M = RoomMsg> = M | GoneMsg | { t: 'status'; connected: boolean };
 
-const ROOM_KEY = 'qk-room';
+export const ROOM_KEY = 'qk-room';
+export const TABLE_KEY = 'qk-table';
 const PAID_KEY = 'qk-room-paid';
 const MAX_WAIT = 8000;
 
-export function loadSavedRoom(kv: KeyValue): SavedRoom | null {
+export function loadSavedRoom(kv: KeyValue, key = ROOM_KEY): SavedRoom | null {
   try {
-    const raw = kv.get(ROOM_KEY);
+    const raw = kv.get(key);
     if (!raw) return null;
     const s = JSON.parse(raw) as SavedRoom;
     return typeof s.family === 'string' && typeof s.room === 'string' && typeof s.playerId === 'string' ? s : null;
@@ -40,18 +41,19 @@ export function loadSavedRoom(kv: KeyValue): SavedRoom | null {
   }
 }
 
-export const forgetRoom = (kv: KeyValue) => kv.set(ROOM_KEY, '');
+export const forgetRoom = (kv: KeyValue, key = ROOM_KEY) => kv.set(key, '');
 
-export class RoomSession {
-  last: RoomMsg | null = null;
+/** `M` is what the server sends, `Make` what a new room needs, `C` what the phone sends. */
+export class RoomSession<M extends { t: string; token: string } = RoomMsg, Make = { level: Difficulty }, C extends { t: string } = ClientMsg> {
+  last: M | null = null;
   connected = false;
   private ws: SocketLike | null = null;
   private token: string | undefined;
   private wait = 1000;
   private timer: ReturnType<typeof setTimeout> | null = null;
   private stopped = false;
-  private subs = new Set<(e: SessionEvent) => void>();
-  private make: { level: Difficulty } | undefined;
+  private subs = new Set<(e: SessionEvent<M>) => void>();
+  private make: Make | undefined;
 
   constructor(
     private o: {
@@ -59,8 +61,10 @@ export class RoomSession {
       family: string;
       room: string;
       me: { name: string; avatar: FriendId; playerId: string };
-      make?: { level: Difficulty };
+      make?: Make;
       token?: string;
+      /** Which kind of room this is on the server (default: a card game room). */
+      path?: 'room' | 'table';
       kv: KeyValue;
       socket?: (url: string) => SocketLike;
     },
@@ -79,12 +83,12 @@ export class RoomSession {
     return this.o.me.playerId;
   }
 
-  subscribe(fn: (e: SessionEvent) => void): () => void {
+  subscribe(fn: (e: SessionEvent<M>) => void): () => void {
     this.subs.add(fn);
     return () => this.subs.delete(fn);
   }
 
-  send(msg: ClientMsg): void {
+  send(msg: C): void {
     if (!this.connected || !this.ws) return;
     try {
       this.ws.send(JSON.stringify(msg));
@@ -95,9 +99,9 @@ export class RoomSession {
 
   /** Leave the room for good (a bot takes the seat in a game) and forget it. */
   leave(): void {
-    this.send({ t: 'leave' });
+    this.send({ t: 'leave' } as C);
     this.stop();
-    forgetRoom(this.o.kv);
+    forgetRoom(this.o.kv, this.key);
   }
 
   /** Reconnect now (back from sleep, a socket can look open but be dead). */
@@ -116,6 +120,16 @@ export class RoomSession {
     this.connect();
   }
 
+  /** Drop the connection until `kick`, so the other player sees at once that this phone is away. */
+  pause(): void {
+    if (this.stopped) return;
+    if (this.timer) clearTimeout(this.timer);
+    const ws = this.ws;
+    this.ws = null;
+    this.connected = false;
+    ws?.close();
+  }
+
   /** Stop connecting (e.g. a different player was chosen) but remember the room. */
   stop(): void {
     this.stopped = true;
@@ -126,36 +140,40 @@ export class RoomSession {
     ws?.close();
   }
 
-  private emit(e: SessionEvent): void {
+  private get key(): string {
+    return this.o.path === 'table' ? TABLE_KEY : ROOM_KEY;
+  }
+
+  private emit(e: SessionEvent<M>): void {
     for (const fn of [...this.subs]) fn(e);
   }
 
   private save(): void {
     const s: SavedRoom = { family: this.o.family, room: this.o.room, playerId: this.o.me.playerId, ...(this.token ? { token: this.token } : {}) };
-    this.o.kv.set(ROOM_KEY, JSON.stringify(s));
+    this.o.kv.set(this.key, JSON.stringify(s));
   }
 
   private connect(): void {
     if (this.stopped) return;
-    const url = roomsApi(this.o.base).socketUrl(this.o.family, this.o.room);
+    const url = roomsApi(this.o.base).socketUrl(this.o.family, this.o.room, this.o.path);
     const ws = (this.o.socket ?? ((u: string) => new WebSocket(u) as unknown as SocketLike))(url);
     this.ws = ws;
     ws.onopen = () => {
       if (this.ws !== ws) return;
       this.connected = true;
-      const hello: ClientMsg = this.token ? { t: 'hello', ...this.o.me, token: this.token } : { t: 'hello', ...this.o.me, ...(this.make ? { make: this.make } : {}) };
+      const hello = this.token ? { t: 'hello', ...this.o.me, token: this.token } : { t: 'hello', ...this.o.me, ...(this.make ? { make: this.make } : {}) };
       ws.send(JSON.stringify(hello));
       this.emit({ t: 'status', connected: true });
     };
     ws.onmessage = (e) => {
       if (this.ws !== ws) return;
-      let msg: ServerMsg;
+      let msg: M | GoneMsg;
       try {
         msg = JSON.parse(e.data);
       } catch {
         return;
       }
-      if (msg.t === 'room') {
+      if ('token' in msg) {
         this.wait = 1000;
         this.make = undefined;
         if (msg.token && msg.token !== this.token) {
@@ -165,7 +183,7 @@ export class RoomSession {
         this.last = msg;
       } else if (msg.t === 'gone') {
         this.stop();
-        forgetRoom(this.o.kv);
+        forgetRoom(this.o.kv, this.key);
       }
       this.emit(msg);
     };

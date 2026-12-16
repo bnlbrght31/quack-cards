@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { KeyValue } from '../game/store';
 import type { ClientMsg, RoomMsg } from '../engine/room-protocol';
-import { RoomSession, isPaid, loadSavedRoom, markPaid, paidKey, type SocketLike } from './room-session';
+import { RoomSession, TABLE_KEY, isPaid, loadSavedRoom, markPaid, paidKey, type SocketLike } from './room-session';
 import { roomsApi } from './rooms-api';
 
 function memoryKv(): KeyValue {
@@ -58,6 +58,32 @@ describe('RoomSession', () => {
     expect(ws.url).toBe('wss://sync.example/v1/family/otter-maple-river-11/room/duck42');
     ws.open();
     expect(ws.sent[0]).toEqual({ t: 'hello', ...me, make: { level: 'easy' } });
+  });
+
+  it('a two-player table has its own address and its own saved seat', () => {
+    const kv = memoryKv();
+    const s = new RoomSession<{ t: 'table'; token: string }, { game: string }, { t: string }>({ base: 'https://sync.example', family: 'otter-maple-river-11', room: 'duck42', me, make: { game: 'ttt' }, kv, path: 'table', socket: (u) => new FakeSocket(u) });
+    const ws = FakeSocket.all[0];
+    expect(ws.url).toBe('wss://sync.example/v1/family/otter-maple-river-11/table/duck42');
+    ws.open();
+    expect(ws.sent[0]).toMatchObject({ make: { game: 'ttt' } });
+    ws.receive({ t: 'table', token: 'tok-9' });
+    expect(loadSavedRoom(kv, TABLE_KEY)?.token).toBe('tok-9');
+    expect(loadSavedRoom(kv)).toBeNull();
+    s.leave();
+    expect(loadSavedRoom(kv, TABLE_KEY)).toBeNull();
+  });
+
+  it('pause drops the connection and stays off until kick', () => {
+    const s = session();
+    FakeSocket.all[0].open();
+    s.pause();
+    expect(FakeSocket.all[0].closed).toBe(true);
+    expect(s.connected).toBe(false);
+    vi.advanceTimersByTime(60_000);
+    expect(FakeSocket.all).toHaveLength(1);
+    s.kick();
+    expect(FakeSocket.all).toHaveLength(2);
   });
 
   it('remembers its seat token and uses it when it reconnects', () => {
