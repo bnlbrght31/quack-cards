@@ -1148,6 +1148,12 @@ button {
 .g-quack .game-name { font-size: 36px; }
 .g-ttt { background: linear-gradient(180deg, #e8736b, #cf4339); box-shadow: 0 4px 0 #8f251d; }
 .g-dots { background: linear-gradient(180deg, #4d92e8, #2a69c4); box-shadow: 0 4px 0 #1a4688; }
+.g-ships { background: linear-gradient(180deg, #2fb3a8, #16877e); box-shadow: 0 4px 0 #0b5a54; }
+/* Three board games side by side: names may take two lines. */
+.home-row.games .game-tile { padding: 12px 4px; }
+.home-row.games .game-name { font-size: 16px; white-space: normal; line-height: 1.1; text-align: center; }
+.home-row.games .game-icon { width: 52px; height: 52px; }
+.home-row.games .game-resume { font-size: 11px; padding: 2px 6px; }
 .game-name { font-size: 18px; white-space: nowrap; }
 .game-icon { width: 60px; height: 60px; }
 .game-icon svg { display: block; width: 100%; height: 100%; }
@@ -1175,6 +1181,11 @@ button {
 .size-btn .level-name { font-weight: 900; font-size: 20px; }
 .size-dots { display: grid; grid-template-columns: repeat(var(--n), 5px); gap: 8px; height: 76px; align-content: center; }
 .size-dots i { width: 5px; height: 5px; border-radius: 50%; background: var(--blue); }
+.mode-list { display: flex; flex-direction: column; gap: 10px; }
+.mode-btn { display: grid; grid-template: auto auto / auto 1fr; column-gap: 12px; align-items: center; text-align: left; padding: 12px 14px; border: 0; border-radius: 18px; background: #e8f5fd; color: var(--ink); box-shadow: 0 3px 0 #9cc8e4; }
+.mode-btn:active { transform: translateY(2px); }
+.mode-icon { grid-row: span 2; font-size: 32px; }
+.mode-btn .level-name { font-weight: 900; font-size: 20px; }
 
 /* ---- board games: you are gold, the other player is blue ------------------------------------ */
 .board-game { display: flex; flex-direction: column; color: #fff; --gold: #ffd54a; --sky: #58b4ff; }
@@ -1217,7 +1228,54 @@ button {
 .dbox::before { content: ''; position: absolute; inset: 5px; border-radius: 6px; background: var(--side); opacity: 0.85; }
 .dbox img { position: relative; width: 64%; height: 64%; object-fit: contain; border-radius: 50%; background: #fff; }
 
+/* Battleships: the sea being fired at is big, the other small beside the ships left to sink. */
+.bboard.bb-ships { container-type: inline-size; aspect-ratio: 1 / 1.48; width: min(100cqw, 100cqh / 1.48, 480px); display: flex; flex-direction: column; gap: 3%; }
+.sea { position: relative; container-type: inline-size; display: grid; grid-template: repeat(10, 1fr) / repeat(10, 1fr); aspect-ratio: 1; padding: 1.2%; border-radius: 14px; background: linear-gradient(160deg, #2a8fd8, #1561a8); border: 3px solid var(--side); box-shadow: 0 4px 14px rgba(0, 0, 0, 0.3); }
+.sea-big { width: 100%; }
+.sea-small { width: 39%; border-width: 2px; border-radius: 8px; }
+.sea-name { position: absolute; left: 0; right: 0; bottom: -1.6em; font-size: 11px; font-weight: 800; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cell-s { position: relative; z-index: 1; min-width: 0; min-height: 0; padding: 0; border: 0; background: none; box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.22); display: grid; place-items: center; }
+.cell-s:disabled { cursor: default; }
+.sea.firing .mk-sea { cursor: crosshair; }
+.sea.firing .mk-sea:hover, .sea.firing .mk-sea:focus-visible { background: rgba(255, 213, 74, 0.45); }
+.cell-s::after { content: ''; display: block; width: 36%; aspect-ratio: 1; border-radius: 50%; }
+.mk-miss::after { background: rgba(255, 255, 255, 0.85); width: 28%; }
+.mk-hit::after, .mk-sunk::after { width: 52%; background: radial-gradient(circle, #ffe08a 0 25%, #ff6a3d 45%, #d42a1e 75%); box-shadow: 0 0 6px 1px #ff6a3d; }
+.mk-sunk::after { filter: saturate(0.6) brightness(0.85); box-shadow: none; }
+.mk-pending::after { background: var(--gold); opacity: 0.7; }
+.cell-s.last { box-shadow: inset 0 0 0 2px #fff; border-radius: 3px; }
+.sea-small .cell-s { box-shadow: none; }
+.sea-small .cell-s.last { box-shadow: none; }
+.ship { position: relative; z-index: 0; margin: 0.9cqw; padding: 0; border: 0; border-radius: 999px; background: linear-gradient(180deg, #c7d3dd, #7f93a3); box-shadow: inset 0 -3px 0 rgba(0, 0, 0, 0.25), 0 1px 3px rgba(0, 0, 0, 0.4); }
+.ship.titanic { background: linear-gradient(180deg, #fff 0 34%, #222 34% 88%, #b3261e 88%); }
+.ship.titanic::after { content: ''; position: absolute; inset: 0; border-radius: inherit; background: radial-gradient(circle, #ffb13b 0 18%, transparent 20%) center / 20% 100% repeat-x; }
+.ship.titanic.down { background: linear-gradient(90deg, #b3261e 0 12%, #222 12% 66%, #fff 66%); }
+.ship.titanic.down::after { background-size: 100% 20%; background-repeat: repeat-y; }
+.ship.down { background: linear-gradient(90deg, #7f93a3, #c7d3dd); }
+.ship.sunk { opacity: 0.55; filter: grayscale(0.7); }
+.sea.side-1 .ship:not(.sunk) { opacity: 0.75; outline: 2px dashed rgba(255, 255, 255, 0.7); outline-offset: -2px; }
+.bb-ships button.ship { z-index: 2; cursor: pointer; }
+.ships-row { flex: 1; min-height: 0; display: flex; align-items: flex-start; gap: 4%; }
+.roster { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 0.5cqw; padding: 1.6cqw 2.6cqw; border-radius: 14px; background: rgba(0, 0, 0, 0.35); font-size: min(13px, 4cqw); line-height: 1.15; font-weight: 800; }
+.roster-head { font-size: 0.82em; opacity: 0.8; text-transform: uppercase; letter-spacing: 0.04em; }
+.roster-ship { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.roster-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.roster-len { display: flex; gap: 2px; flex: none; }
+.roster-len i { width: 0.55em; height: 0.55em; border-radius: 2px; background: var(--sky); }
+.roster-ship.gone { opacity: 0.5; text-decoration: line-through; }
+.roster-ship.gone .roster-len i { background: #d42a1e; }
+.place-tools { align-items: center; gap: 12px; }
+.place-tools .big-btn { flex: 1; padding: 12px 6px; font-size: 18px; }
+/* A short phone: a smaller second sea, so the one being fired at can be bigger. */
+@media (max-height: 620px) {
+  .bboard.bb-ships { aspect-ratio: 1 / 1.36; width: min(100cqw, 100cqh / 1.36, 480px); }
+  .sea-small { width: 32%; }
+  .roster-head { display: none; }
+  .board-game:has(.bb-ships) .bb-foot { padding-bottom: 10px; }
+}
+
 @media (prefers-reduced-motion: no-preference) {
+  .cell-s.last::after { animation: pop-in 0.25s both; }
   .cell.fresh img { animation: pop-in 0.22s both; }
   .cell.win { animation: throb 0.5s ease-in-out infinite; }
   .dline { transition: background 0.1s; }

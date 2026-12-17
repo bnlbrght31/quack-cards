@@ -1,5 +1,5 @@
 // Choosing a game, each board game's own page, and how a board game ended.
-import { GAMES, fullName, gameDef, type GameDef, type GameId, type PageId } from '../../boards';
+import { GAMES, PAGES, fullName, gameDef, type GameDef, type GameId, type PageId } from '../../boards';
 import type { Level } from '../../boards/rules';
 import type { FriendId } from '../../engine/cards';
 import { CARDS, cardCounts, unopenedPacks } from '../../game/collection';
@@ -8,12 +8,14 @@ import { h, type Screen } from '../dom';
 import { LEVELS, codeCard, coinPill, coinsWon, friendFace, header, page, playerFace } from './common';
 import { crownNotice, logo, type MenuNav } from './menus';
 
-/** A game's picture: three in a row, or a box being closed. */
+/** A game's picture: three in a row, a box being closed, or a ship under fire. */
 function gameIcon(id: PageId): HTMLElement {
-  const svg =
-    id === 'ttt'
-      ? '<path d="M16 4v40M32 4v40M4 16h40M4 32h40" stroke="#fff" stroke-width="3" stroke-linecap="round" opacity=".75"/><circle cx="10" cy="10" r="5" fill="#ffd54a"/><circle cx="24" cy="24" r="5" fill="#ffd54a"/><circle cx="38" cy="38" r="5" fill="#ffd54a"/><circle cx="38" cy="10" r="5" fill="#7fd3ff"/><circle cx="10" cy="38" r="5" fill="#7fd3ff"/>'
-      : '<rect x="8" y="8" width="16" height="16" fill="#ffd54a" opacity=".9"/><path d="M8 8h16v16H8zM24 24h16M40 24v16" fill="none" stroke="#ffd54a" stroke-width="3.5" stroke-linecap="round"/><path d="M24 24v16h16" fill="none" stroke="#7fd3ff" stroke-width="3.5" stroke-linecap="round"/><g fill="#fff"><circle cx="8" cy="8" r="3.5"/><circle cx="24" cy="8" r="3.5"/><circle cx="40" cy="8" r="3.5"/><circle cx="8" cy="24" r="3.5"/><circle cx="24" cy="24" r="3.5"/><circle cx="40" cy="24" r="3.5"/><circle cx="8" cy="40" r="3.5"/><circle cx="24" cy="40" r="3.5"/><circle cx="40" cy="40" r="3.5"/></g>';
+  const svg = {
+    ttt: '<path d="M16 4v40M32 4v40M4 16h40M4 32h40" stroke="#fff" stroke-width="3" stroke-linecap="round" opacity=".75"/><circle cx="10" cy="10" r="5" fill="#ffd54a"/><circle cx="24" cy="24" r="5" fill="#ffd54a"/><circle cx="38" cy="38" r="5" fill="#ffd54a"/><circle cx="38" cy="10" r="5" fill="#7fd3ff"/><circle cx="10" cy="38" r="5" fill="#7fd3ff"/>',
+    dots: '<rect x="8" y="8" width="16" height="16" fill="#ffd54a" opacity=".9"/><path d="M8 8h16v16H8zM24 24h16M40 24v16" fill="none" stroke="#ffd54a" stroke-width="3.5" stroke-linecap="round"/><path d="M24 24v16h16" fill="none" stroke="#7fd3ff" stroke-width="3.5" stroke-linecap="round"/><g fill="#fff"><circle cx="8" cy="8" r="3.5"/><circle cx="24" cy="8" r="3.5"/><circle cx="40" cy="8" r="3.5"/><circle cx="8" cy="24" r="3.5"/><circle cx="24" cy="24" r="3.5"/><circle cx="40" cy="24" r="3.5"/><circle cx="8" cy="40" r="3.5"/><circle cx="24" cy="40" r="3.5"/><circle cx="40" cy="40" r="3.5"/></g>',
+    ships:
+      '<rect x="13" y="12" width="5" height="10" rx="1" fill="#ffb13b"/><rect x="21" y="12" width="5" height="10" rx="1" fill="#ffb13b"/><rect x="29" y="12" width="5" height="10" rx="1" fill="#ffb13b"/><path d="M13 12h5v3h-5zM21 12h5v3h-5zM29 12h5v3h-5z" fill="#222"/><path d="M5 22h38l-5 11H10z" fill="#222"/><path d="M5 22h38l-1 3H6z" fill="#fff"/><path d="M2 38q5-4 11 0t11 0 11 0 11 0" fill="none" stroke="#bfe6ff" stroke-width="3" stroke-linecap="round"/><circle cx="38" cy="10" r="7" fill="none" stroke="#ff5a4e" stroke-width="2.5"/><path d="M38 1v5M38 14v5M29 10h5M42 10h5" stroke="#ff5a4e" stroke-width="2.5" stroke-linecap="round"/>',
+  }[id];
   return h('span', { class: 'game-icon', 'aria-hidden': 'true', html: `<svg viewBox="0 0 48 48">${svg}</svg>` });
 }
 
@@ -47,7 +49,8 @@ export function pickGameScreen(nav: GamesNav): Screen {
         'div',
         { class: 'home-buttons' },
         h('button', { class: 'game-tile g-quack', onclick: () => nav.showQuack() }, friendFace('captain', 64, 'happy'), h('span', { class: 'game-name' }, 'Quack!'), resume(!!nav.savedGame())),
-        h('div', { class: 'home-row' }, board('ttt', GAMES.ttt.name), board('dots', GAMES.dots3.name)),
+        // A soft hyphen: "Battle-ships" on two lines when a narrow phone needs it.
+        h('div', { class: 'home-row three games' }, board('ttt', PAGES.ttt.name), board('dots', PAGES.dots.name), board('ships', 'Battle\u00adships')),
         packs ? h('button', { class: 'big-btn pack-btn', onclick: () => nav.showPack() }, `📦 Open pack${packs > 1 ? ` (${packs})` : ''}`) : null,
         h(
           'div',
@@ -85,8 +88,7 @@ export function quackScreen(nav: GamesNav): Screen {
 }
 
 export function boardGameScreen(nav: GamesNav, id: PageId): Screen {
-  const name = id === 'ttt' ? GAMES.ttt.name : GAMES.dots3.name;
-  const how = id === 'ttt' ? 'Get 3 in a row. Most wins in 5 rounds!' : 'Draw lines. Close a box and it’s yours!';
+  const { name, how } = PAGES[id];
   return gamePage(nav, h('div', { class: 'game-top' }, gameIcon(id), h('div', { class: 'game-title' }, name), h('div', { class: 'menu-sub small' }, how)), {
     saved: nav.hasSavedBoard(id),
     resume: () => nav.resumeBoard(id),
@@ -95,24 +97,32 @@ export function boardGameScreen(nav: GamesNav, id: PageId): Screen {
   });
 }
 
-/** Small or Big, shown as little boards. */
-export function sizeButtons(onPick: (g: GameDef) => void): HTMLElement {
+/** The page's sizes (Small or Big, shown as little boards) or modes (a list), to pick one. */
+export function variantButtons(id: PageId, onPick: (g: GameDef) => void): HTMLElement {
+  if (id === 'ships')
+    return h(
+      'div',
+      { class: 'mode-list' },
+      ...PAGES.ships.games.map((g, i) =>
+        h('button', { class: 'mode-btn', onclick: () => onPick(g) }, h('span', { class: 'mode-icon', 'aria-hidden': 'true' }, ['🔥', '💥', '🎯'][i]), h('span', { class: 'level-name' }, g.size), h('span', { class: 'pick-name' }, g.blurb)),
+      ),
+    );
   return h(
     'div',
     { class: 'size-row' },
-    ...[GAMES.dots3, GAMES.dots5].map((g) =>
+    ...PAGES[id].games.map((g) =>
       h(
         'button',
         { class: 'size-btn', onclick: () => onPick(g) },
         h('span', { class: 'size-dots', style: `--n:${g.n + 1}`, 'aria-hidden': 'true' }, ...Array.from({ length: (g.n + 1) ** 2 }, () => h('i'))),
         h('span', { class: 'level-name' }, g.size),
-        h('span', { class: 'pick-name' }, `${g.n * g.n} boxes`),
+        h('span', { class: 'pick-name' }, g.blurb),
       ),
     ),
   );
 }
 
-/** A new game against a bot: the size (if there's a choice), then how hard. */
+/** A new game against a bot: the size or mode (if there's a choice), then how hard. */
 export function newBoardScreen(nav: GamesNav, id: PageId): Screen {
   const body = h('div', { class: 'panel' });
   const levels = (g: GameDef, back: (() => void) | null) =>
@@ -127,10 +137,10 @@ export function newBoardScreen(nav: GamesNav, id: PageId): Screen {
       ),
       ...(back ? [h('button', { class: 'text-btn', onclick: back }, '‹ Back')] : []),
     );
-  const sizes = () => body.replaceChildren(h('div', { class: 'menu-sub dark' }, 'How big?'), sizeButtons((g) => levels(g, sizes)));
-  if (id === 'ttt') levels(GAMES.ttt, null);
-  else sizes();
-  return { el: page('new-game', header(() => nav.showGame(id), id === 'ttt' ? GAMES.ttt.name : GAMES.dots3.name, coinPill(nav.player())), body) };
+  const variants = () => body.replaceChildren(h('div', { class: 'menu-sub dark' }, id === 'ships' ? 'How do you want to fire?' : 'How big?'), variantButtons(id, (g) => levels(g, variants)));
+  if (PAGES[id].games.length) variants();
+  else levels(GAMES.ttt, null);
+  return { el: page('new-game', header(() => nav.showGame(id), PAGES[id].name, coinPill(nav.player())), body) };
 }
 
 /** At a two-player table, before anyone has joined. */

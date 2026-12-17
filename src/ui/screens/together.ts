@@ -1,13 +1,13 @@
 // Play together: join one of the family's open rooms (any game), or make one for this game. The card
-// game asks for the bots' level; Dots & Boxes asks for the size.
-import { GAMES, fullName, gameDef, payout, ROOM_LEVEL, type GameDef, type PageId } from '../../boards';
+// game asks for the bots' level; Dots & Boxes asks for the size, Battleships for how to fire.
+import { GAMES, PAGES, fullName, gameDef, payout, ROOM_LEVEL, type GameDef, type PageId } from '../../boards';
 import type { Difficulty } from '../../engine/game';
 import { normalizeRoomCode, showRoomCode } from '../../engine/room-protocol';
 import { COINS, fmtCoins } from '../../game/save';
 import type { RoomEntry } from '../../sync/rooms-api';
 import { h, type Screen } from '../dom';
 import { LEVELS, friendFace, header, page } from './common';
-import { sizeButtons } from './games';
+import { variantButtons } from './games';
 
 export interface TogetherNav {
   back(): void;
@@ -56,8 +56,10 @@ export function togetherScreen(nav: TogetherNav): Screen {
     );
   } else if (nav.game === 'ttt') {
     makePanel.append(h('button', { class: 'big-btn', onclick: () => void make({ game: GAMES.ttt }) }, `Make a room`), h('div', { class: 'menu-sub dark small' }, `Winner gets ${pays(GAMES.ttt)}`));
+  } else if (nav.game === 'dots') {
+    makePanel.append(variantButtons('dots', (g) => void make({ game: g })), h('div', { class: 'menu-sub dark small' }, `Winner gets ${pays(GAMES.dots3)} for Small, ${pays(GAMES.dots5)} for Big`));
   } else {
-    makePanel.append(sizeButtons((g) => void make({ game: g })), h('div', { class: 'menu-sub dark small' }, `Winner gets ${pays(GAMES.dots3)} for Small, ${pays(GAMES.dots5)} for Big`));
+    makePanel.append(variantButtons('ships', (g) => void make({ game: g })), h('div', { class: 'menu-sub dark small' }, `Winner gets ${pays(GAMES.shipsOne)}`));
   }
 
   const rooms = h('div', { class: 'room-list' }, h('div', { class: 'menu-sub dark small' }, 'Looking for rooms…'));
@@ -111,7 +113,7 @@ export function togetherScreen(nav: TogetherNav): Screen {
     header(() => nav.back(), 'Play together'),
     h('div', { class: 'panel' }, h('div', { class: 'menu-sub dark' }, 'Join a room'), rooms, h('div', { class: 'code-row' }, input, joinBtn)),
     note,
-    h('div', { class: 'panel' }, h('div', { class: 'menu-sub dark' }, nav.game === 'quack' ? 'Make a Quack! room' : `Make a ${nav.game === 'ttt' ? GAMES.ttt.name : GAMES.dots3.name} room`), makePanel),
+    h('div', { class: 'panel' }, h('div', { class: 'menu-sub dark' }, nav.game === 'quack' ? 'Make a Quack! room' : `Make a ${PAGES[nav.game].name} room`), makePanel),
   );
   return { el, destroy: () => window.clearInterval(timer) };
 }

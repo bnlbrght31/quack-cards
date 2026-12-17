@@ -3,6 +3,7 @@ import { createRng } from '../engine/rng';
 import { GAMES } from './index';
 import { dots, nearestLine } from './dots';
 import { replay, type Level, type Rules, type Side } from './rules';
+import { FLEET, marks, placeMove, placing, randomFleet, ships, sunk, type Ship } from './ships';
 import { ttt } from './ttt';
 
 /** Play moves in turn order from side `first`. */
@@ -83,6 +84,106 @@ describe('dots and boxes', () => {
   });
 });
 
+describe('battleships', () => {
+  // Five ships in rows 0–4 from the left edge: Titanic 0–4, Battleship 10–13, Cruiser 20–22, Submarine 30–32, Destroyer 40–41.
+  const ROWS: Ship[] = [0, 10, 20, 30, 40].map((at) => ({ at, down: false }));
+  const SHIP_CELLS = [0, 1, 2, 3, 4, 10, 11, 12, 13, 20, 21, 22, 30, 31, 32, 40, 41];
+  const MISSES = [99, 98, 97, 96, 95, 94, 93, 92, 91, 90, 89, 88, 87, 86, 85, 84, 83];
+  const placed = ROWS.map(placeMove);
+
+  it('the side going first places its ships, then the other, then the first fires', () => {
+    const g = ships('one');
+    let s = g.start(1);
+    expect(g.turn(s)).toBe(1);
+    s = placed.reduce((t, m) => g.apply(t, m), s);
+    expect(g.turn(s)).toBe(0);
+    expect(placing(s)).toBe(0);
+    s = placed.reduce((t, m) => g.apply(t, m), s);
+    expect(placing(s)).toBeNull();
+    expect(g.turn(s)).toBe(1);
+    expect(g.legal(s)).toHaveLength(100);
+  });
+
+  it('a ship must fit on the sea and not cross another', () => {
+    const g = ships('one');
+    const s = g.apply(g.start(0), placeMove({ at: 0, down: false }));
+    const legal = g.legal(s);
+    expect(legal).not.toContain(placeMove({ at: 2, down: true })); // crosses the Titanic
+    expect(legal).not.toContain(placeMove({ at: 17, down: false })); // the Battleship would run off the edge
+    expect(legal).toContain(placeMove({ at: 16, down: false }));
+    expect(legal).not.toContain(placeMove({ at: 70, down: true }));
+    expect(legal).toContain(placeMove({ at: 60, down: true }));
+  });
+
+  const ready = (g: Rules<ReturnType<ReturnType<typeof ships>['start']>>) => [...placed, ...placed].reduce((t, m) => g.apply(t, m), g.start(0));
+
+  it('one shot: the turn passes after every shot, hit or miss', () => {
+    const g = ships('one');
+    let s = g.apply(ready(g), 0);
+    expect(marks(s, 1)[0]).toBe('hit');
+    expect(g.turn(s)).toBe(1);
+    s = g.apply(s, 99);
+    expect(marks(s, 0)[99]).toBe('miss');
+    expect(g.turn(s)).toBe(0);
+  });
+
+  it('hot streak: a hit fires again, a miss passes', () => {
+    const g = ships('streak');
+    let s = ready(g);
+    for (const x of [40, 41, 0]) {
+      s = g.apply(s, x);
+      expect(g.turn(s)).toBe(0);
+    }
+    expect(sunk(s, 1)[4]).toBe(true);
+    expect(marks(s, 1)[40]).toBe('sunk');
+    expect(g.score(s)).toEqual([1, 0]);
+    s = g.apply(s, 99);
+    expect(g.turn(s)).toBe(1);
+  });
+
+  it('salvo: one shot for each ship still afloat', () => {
+    const g = ships('salvo');
+    let s = ready(g);
+    // Five ships: five shots, sinking the Destroyer on the way.
+    for (const x of [40, 41, 99, 98, 97]) {
+      expect(g.turn(s)).toBe(0);
+      s = g.apply(s, x);
+    }
+    expect(g.turn(s)).toBe(1);
+    // The other side has lost one ship: four shots.
+    for (const x of [99, 98, 97, 96]) {
+      expect(g.turn(s)).toBe(1);
+      s = g.apply(s, x);
+    }
+    expect(g.turn(s)).toBe(0);
+  });
+
+  it('sinking every ship wins', () => {
+    const g = ships('one');
+    let s = ready(g);
+    SHIP_CELLS.forEach((x, i) => {
+      expect(g.result(s)).toBeNull();
+      s = g.apply(g.apply(s, x), MISSES[i]);
+    });
+    expect(g.result(s)).toBe(0);
+    expect(g.turn(s)).toBeNull();
+    expect(g.score(s)).toEqual([5, 0]);
+  });
+
+  it('a random fleet keeps the ships it was given and fits', () => {
+    for (let seed = 1; seed <= 50; seed++) {
+      const fleet = randomFleet(ROWS.slice(0, 2), createRng(seed));
+      expect(fleet.slice(0, 2)).toEqual(ROWS.slice(0, 2));
+      const g = ships('one');
+      const s = fleet.map(placeMove).reduce((t, m) => {
+        expect(g.legal(t)).toContain(m);
+        return g.apply(t, m);
+      }, g.start(0));
+      expect(s.fleets[0]).toHaveLength(FLEET.length);
+    }
+  });
+});
+
 describe('every game', () => {
   it('replay skips moves by the wrong side, on a taken spot, or nonsense', () => {
     const s = replay(ttt, 0, [{ seat: 0, m: 4 }, { seat: 0, m: 1 }, { seat: 1, m: 4 }, { seat: 1, m: 99 }, { seat: 1, m: 0 }]);
@@ -96,7 +197,7 @@ describe('every game', () => {
         const rand = createRng(7);
         let s = g.rules.start(0);
         for (let n = 0; g.rules.turn(s) !== null; n++) {
-          expect(n).toBeLessThan(100);
+          expect(n).toBeLessThan(300);
           const m = g.rules.bot(s, level, rand);
           expect(g.rules.legal(s)).toContain(m);
           s = g.rules.apply(s, m);
