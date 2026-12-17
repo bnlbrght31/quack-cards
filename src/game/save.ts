@@ -9,6 +9,7 @@ import { FRIENDS, type FriendId } from '../engine/cards';
 import { GAME_CLOCK_MS, type Difficulty, type GameState } from '../engine/game';
 import list from './card-list.json';
 import { dayKey, keepRecent } from './days';
+import { addResult, emptyResults, parseResults, type Played, type Results } from './results';
 import { FREE_BACK, FREE_TABLE, priceOf, shopItem } from './shop';
 
 export const SAVE_VERSION = 1;
@@ -42,6 +43,8 @@ export interface Player {
   crowns: Record<string, string>;
   /** Opened card packs, by pack id (collection.ts). */
   packs: Record<string, OpenedPack>;
+  /** Every finished game, for the wins leaderboard (results.ts). */
+  results: Results;
 }
 
 export interface OpenedPack {
@@ -99,6 +102,7 @@ export function newPlayer(id: string, name: string, avatar: FriendId, now: strin
     daily: {},
     crowns: {},
     packs: {},
+    results: emptyResults(),
   };
 }
 
@@ -134,6 +138,11 @@ export function awardCoins(save: SaveData, id: string, coins: number, day: strin
 export function award(save: SaveData, id: string, d: Difficulty, day: string = dayKey(new Date())): SaveData {
   const dev = deviceKey(save);
   return updatePlayer(awardCoins(save, id, COINS[d], day), id, (p) => ({ ...p, wins: { ...p.wins, [dev]: (p.wins[dev] ?? 0) + 1 } }));
+}
+
+/** A finished game (won, lost or tied), for the wins leaderboard. Coins are paid separately. */
+export function recordResult(save: SaveData, id: string, played: Played, day: string = dayKey(new Date())): SaveData {
+  return updatePlayer(save, id, (p) => ({ ...p, results: addResult(p.results, deviceKey(save), day, played) }));
 }
 
 /** Buy an item, or null when it's unknown, already owned or too expensive. */
@@ -226,6 +235,7 @@ export function parsePlayer(x: unknown): Player | null {
     daily: byDay(x.daily),
     crowns: Object.fromEntries(Object.entries(strings(x.crowns)).filter(([day]) => /^\d{4}-\d{2}-\d{2}$/.test(day))),
     packs: packs(x.packs),
+    results: parseResults(x.results),
   };
 }
 

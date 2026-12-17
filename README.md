@@ -41,6 +41,7 @@ node tools/render-icons.mjs   # redraw the Home Screen icons (macOS + Chrome)
 | Board games: how long before a bot covers an away phone | `AWAY_MS` in `src/ui/board-table.ts` |
 | Table themes and card backs | `src/ui/themes.ts`, `src/style.css` |
 | Pack size, new cards per pack, gold chance, wins per pack | `src/game/collection.ts` |
+| Wins leaderboard: what's counted, the periods (last week = 7 days, last month = 30), how ranks are ordered | `src/game/results.ts` (`PERIOD_DAYS`, `RESULT_DAYS`, `rankWins`) |
 | Daily race prize (coins) | `DAILY_PRIZE` in `src/game/save.ts`; settling rules in `src/game/daily.ts` |
 | Collection cards (names, which frame of which episode) | `src/game/card-list.json`, then `/opt/homebrew/bin/python3 tools/render_cards.py --sheet` |
 

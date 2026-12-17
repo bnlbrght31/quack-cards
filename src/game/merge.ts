@@ -9,7 +9,9 @@
 //   daily          per day, per-device counters: the larger of each (days over two weeks old drop)
 //   crowns         union; the earlier time wins
 //   packs          union; a pack opened on two devices keeps the earlier opening
+//   results        per bucket (and day), per-device counters: the larger of each (results.ts)
 import { keepRecent } from './days';
+import { mergeResults } from './results';
 import { parsePlayer, type OpenedPack, type Player, type SaveData } from './save';
 
 function maxEach(a: Record<string, number>, b: Record<string, number>): Record<string, number> {
@@ -56,6 +58,7 @@ export function mergePlayer(a: Player, b: Player): Player {
     daily: mergeDaily(a.daily, b.daily),
     crowns: earliestEach(a.crowns, b.crowns),
     packs: mergePacks(a.packs, b.packs),
+    results: mergeResults(a.results, b.results),
   };
 }
 

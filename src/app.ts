@@ -3,10 +3,11 @@ import { FRIENDS, type FriendId } from './engine/cards';
 import { newGame, type Difficulty } from './engine/game';
 import { openPack } from './game/collection';
 import { dayKey, daysBefore, settleDays } from './game/daily';
-import { award, addPlayer, buy, equip, removePlayer, setGame, totalWins, COINS, MAX_PLAYERS, type Player, type SavedGame } from './game/save';
+import { award, addPlayer, buy, equip, recordResult, removePlayer, setGame, totalWins, COINS, MAX_PLAYERS, type Player, type SavedGame } from './game/save';
 import { Boards } from './app-boards';
 import { gameDef, type GameDef, type GameId, type PageId } from './boards';
 import type { Level } from './boards/rules';
+import { ANY, person } from './game/results';
 import { SaveStore, localKeyValue, requestPersistentStorage } from './game/store';
 import { SYNC_URL } from './sync/config';
 import { QuackSync, httpApi } from './sync/quack-sync';
@@ -20,7 +21,7 @@ import { togetherScreen } from './ui/screens/together';
 import { Sfx } from './ui/audio';
 import type { Screen } from './ui/dom';
 import { binderScreen } from './ui/screens/binder';
-import { boardScreen, type BoardTab } from './ui/screens/board';
+import { boardScreen, type BoardView } from './ui/screens/board';
 import { grownupsScreen } from './ui/screens/grownups';
 import { boardGameScreen, newBoardScreen, pickGameScreen, quackScreen, updateNeededScreen, type GamesNav } from './ui/screens/games';
 import { newGameScreen, newPlayerScreen, profilesScreen, resultScreen } from './ui/screens/menus';
@@ -456,6 +457,11 @@ export class App implements GamesNav {
     const key = paidKey(msg, me.id);
     let paidNow = false;
     if (!isPaid(localKeyValue, key)) {
+      const against = [1, 3].map((i) => {
+        const seat = msg.seats[(msg.you + i) % 4];
+        return !seat || seat.bot ? (seat?.avatar ?? 'captain') : person(seat.name);
+      });
+      this.store.update((s) => recordResult(s, me.id, { game: 'quack', level: msg.level, against, won }));
       if (won) this.store.update((s) => award(s, me.id, msg.level));
       markPaid(localKeyValue, key);
       paidNow = won;
@@ -553,7 +559,7 @@ export class App implements GamesNav {
         onEnd: (end, team) => {
           const won = team === 0;
           this.store.update((s) => {
-            const cleared = setGame(s, id, null);
+            const cleared = recordResult(setGame(s, id, null), id, { game: 'quack', level: end.difficulty, against: end.opponents, won });
             return won ? award(cleared, id, end.difficulty) : cleared;
           });
           const newPack = won && totalWins(this.player()) % 2 === 0;
@@ -581,7 +587,7 @@ export class App implements GamesNav {
   }
 
   showBoard(): void {
-    let tab: BoardTab = 'all';
+    let view: BoardView = { tab: 'all', filter: ANY };
     const render = () =>
       this.show(
         boardScreen(
@@ -596,9 +602,9 @@ export class App implements GamesNav {
               this.showHome();
             },
           },
-          tab,
-          (t) => {
-            tab = t;
+          view,
+          (v) => {
+            view = v;
             this.sfx.select();
             render();
           },

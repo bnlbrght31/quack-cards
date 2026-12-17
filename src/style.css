@@ -995,6 +995,8 @@ button {
 .pack-after { margin-top: 4px; }
 
 .crown-box .crown { font-size: 54px; line-height: 1; animation: hop 0.8s ease-in-out infinite alternate; }
+.filters { width: min(440px, 100%); display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.filter-select { min-width: 0; appearance: none; padding: 9px 30px 9px 12px; border: 0; border-radius: 12px; font: inherit; font-weight: 800; font-size: 15px; color: var(--ink); background: #fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='%23334' stroke-width='2'/%3E%3C/svg%3E") no-repeat right 10px center / 12px; text-overflow: ellipsis; }
 .race-note { width: min(440px, 100%); background: rgba(255, 255, 255, 0.14); border-radius: 14px; padding: 8px 12px; text-align: center; font-weight: 800; font-size: 14px; }
 .race-champ { margin-top: 4px; color: var(--sun); font-size: 16px; }
 

@@ -5,7 +5,8 @@ import { replay, type Level, type Move, type Side } from './boards/rules';
 import { loadBoard, nextFirst, saveBoard, type SavedBoard } from './boards/saved';
 import { FRIENDS, FRIEND_NAMES, type FriendId } from './engine/cards';
 import type { TableClientMsg, TableMsg } from './engine/table-protocol';
-import { awardCoins, type Player } from './game/save';
+import { person } from './game/results';
+import { awardCoins, recordResult, type Player } from './game/save';
 import { localKeyValue, type SaveStore } from './game/store';
 import { SYNC_URL } from './sync/config';
 import { RoomSession, TABLE_KEY, isPaid, loadSavedRoom, markPaid, paidKey } from './sync/room-session';
@@ -77,7 +78,10 @@ export class Boards {
           // The last move ends it: pay now, so closing the app on the spot can't lose or repeat it.
           const result = game.rules.result(replay(game.rules, b.first, moves));
           saveBoard(localKeyValue, me.id, game.page, result === null ? { ...b, moves } : null);
-          if (result !== null) this.pay(me.id, payout(game, b.level, result));
+          if (result !== null) {
+            this.host.store.update((s) => recordResult(s, me.id, { game: game.page, level: b.level, against: [b.foe], won: result === 0 }));
+            this.pay(me.id, payout(game, b.level, result));
+          }
         },
         onLeave: () => this.host.showGame(game.page),
         onEnd: (result, score) =>
@@ -203,6 +207,8 @@ export class Boards {
     const key = paidKey(msg, me);
     if (result === null || isPaid(localKeyValue, key)) return;
     markPaid(localKeyValue, key);
+    const foe = msg.seats[msg.you === 0 ? 1 : 0];
+    this.host.store.update((s) => recordResult(s, me, { game: game.page, level: 'people', against: [foe ? person(foe.name) : person('?')], won: result === 0 }));
     this.won = { gameNo: msg.gameNo, coins: payout(game, ROOM_LEVEL, result) };
     this.pay(me, this.won.coins);
   }
