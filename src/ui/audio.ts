@@ -19,24 +19,64 @@ function writeMuted(muted: boolean): void {
   }
 }
 
+/** Ask iOS for a 'playback' audio session (no tap needed), so the ring switch doesn't mute the game. */
+function playbackSession(): void {
+  const session = (navigator as Navigator & { audioSession?: { type: string } }).audioSession;
+  if (!session || session.type === 'playback') return;
+  try {
+    session.type = 'playback';
+  } catch {
+    // older browsers: keep the default
+  }
+}
+
+let clipUrl: string | null = null;
+
+/** A tenth of a second of silence as a WAV file (8 kHz, 8-bit mono), made here rather than shipped. */
+function silentClip(): string {
+  if (clipUrl) return clipUrl;
+  const samples = 800;
+  const buf = new ArrayBuffer(44 + samples);
+  const v = new DataView(buf);
+  const text = (at: number, s: string) => [...s].forEach((c, i) => v.setUint8(at + i, c.charCodeAt(0)));
+  text(0, 'RIFF');
+  v.setUint32(4, 36 + samples, true);
+  text(8, 'WAVEfmt ');
+  v.setUint32(16, 16, true);
+  v.setUint16(20, 1, true); // PCM
+  v.setUint16(22, 1, true); // mono
+  v.setUint32(24, 8000, true);
+  v.setUint32(28, 8000, true);
+  v.setUint16(32, 1, true);
+  v.setUint16(34, 8, true);
+  text(36, 'data');
+  v.setUint32(40, samples, true);
+  for (let i = 0; i < samples; i++) v.setUint8(44 + i, 128);
+  clipUrl = URL.createObjectURL(new Blob([buf], { type: 'audio/wav' }));
+  return clipUrl;
+}
+
 export class Sfx {
   private ctx: AudioContext | null = null;
   private master: GainNode | null = null;
   private noise: AudioBuffer | null = null;
   muted = readMuted();
 
-  /** iOS only allows audio to start inside a user gesture, so call this from the first tap. */
+  constructor() {
+    playbackSession();
+  }
+
+  /**
+   * iOS only allows audio to start inside a user gesture, so call this from taps (every tap is fine:
+   * it does nothing once sound is going).
+   *
+   * iOS also mutes Web Audio while the ring switch is on silent. Two things make the game play like a
+   * video app instead: a 'playback' audio session (Safari 17+), and playing a real media clip (a
+   * fraction of a second of silence), which is what older iPhones, and some newer ones, need. The
+   * in-game mute button still silences everything.
+   */
   unlock(): void {
-    // iOS mutes Web Audio while the phone's ring switch is on silent. A 'playback' session makes
-    // the game play like a video app does (Safari 17+); the in-game mute button still silences it.
-    const session = (navigator as Navigator & { audioSession?: { type: string } }).audioSession;
-    if (session && session.type !== 'playback') {
-      try {
-        session.type = 'playback';
-      } catch {
-        // older browsers: keep the default
-      }
-    }
+    playbackSession();
     if (!this.ctx) {
       const Ctor = window.AudioContext ?? (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       if (!Ctor) return;
@@ -49,7 +89,30 @@ export class Sfx {
       const data = this.noise.getChannelData(0);
       for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
     }
-    if (this.ctx.state === 'suspended') void this.ctx.resume();
+    // After a phone call, Siri or a trip to the background iOS leaves the sound 'interrupted'.
+    if (this.ctx.state !== 'running' || !this.silencePlayed) {
+      this.playSilence();
+      void this.ctx.resume().catch(() => {});
+    }
+  }
+
+  private silenceTag: HTMLAudioElement | null = null;
+  private silencePlayed = false;
+
+  private playSilence(): void {
+    try {
+      if (!this.silenceTag) {
+        this.silenceTag = new Audio(silentClip());
+        this.silenceTag.setAttribute('playsinline', '');
+        this.silenceTag.setAttribute('x-webkit-airplay', 'deny');
+        this.silenceTag.preload = 'auto';
+      }
+      const played = this.silenceTag.play();
+      this.silencePlayed = true;
+      void played?.catch(() => (this.silencePlayed = false));
+    } catch {
+      // no media element here: Web Audio alone
+    }
   }
 
   setMuted(muted: boolean): void {
