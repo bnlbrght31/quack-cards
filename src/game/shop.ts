@@ -36,5 +36,15 @@ const BY_ID = new Map(SHOP.map((i) => [i.id, i]));
 
 export const shopItem = (id: string): ShopItem | undefined => BY_ID.get(id);
 
-/** Price of an item; unknown ids (from a newer version) cost nothing here. */
-export const priceOf = (id: string): number => BY_ID.get(id)?.price ?? 0;
+/** Price of an item; unknown ids (from a newer version) cost nothing here. Christmas streak saves carry their own price. */
+export const priceOf = (id: string): number => BY_ID.get(id)?.price ?? savePriceOf(id);
+
+/** A Christmas streak save (streak.ts): `xmas-save:<when>:<price>`. */
+export const SAVE_PREFIX = 'xmas-save:';
+
+/** What a streak save costs, read from its id; 0 when it isn't one. */
+export function savePriceOf(id: string): number {
+  if (!id.startsWith(SAVE_PREFIX)) return 0;
+  const price = Number(id.slice(id.lastIndexOf(':') + 1));
+  return Number.isSafeInteger(price) && price > 0 ? price : 0;
+}

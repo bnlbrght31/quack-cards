@@ -85,7 +85,7 @@ export const balance = (p: Player): number => Math.max(0, lifetimeCoins(p) - spe
 
 const deviceKey = (save: SaveData): string => save.deviceId || 'local';
 
-function updatePlayer(save: SaveData, id: string, change: (p: Player) => Player): SaveData {
+export function updatePlayer(save: SaveData, id: string, change: (p: Player) => Player): SaveData {
   return { ...save, players: save.players.map((p) => (p.id === id ? change(p) : p)) };
 }
 
