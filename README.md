@@ -6,7 +6,8 @@ and Draw 4s, challenge a Draw 4 you think was a bluff, and tap **Quack!** when y
 card. If either of you runs out first, your team wins coins for the shop and the family leaderboard.
 
 It also has **Tic-tac-toe**, **Dots & Boxes** and **Battleships** (three ways to fire, and the big ship is the
-Titanic), against a bot or someone on another phone.
+Titanic), against a bot or someone on another phone, and **QUACK Bingo** (columns Q U A C K; shout
+QUACK! for five in a row) against three duck friends.
 
 Installable web app (Vite + TypeScript, no framework), works offline, deploys to GitHub Pages.
 
@@ -38,6 +39,7 @@ node tools/render-icons.mjs   # redraw the Home Screen icons (macOS + Chrome)
 | Board games: names, sizes, coins | `GAMES` in `src/boards/index.ts` |
 | Board games: rules and bots (`HARD_SLIP` = how beatable Hard is) | `src/boards/ttt.ts`, `src/boards/dots.ts`, `src/boards/ships.ts`; `boards.test.ts` prints win rates |
 | Battleships: the fleet (names, lengths), the three firing modes | `FLEET`, `Mode` in `src/boards/ships.ts`; modes' names in `GAMES`, `src/boards/index.ts` |
+| QUACK Bingo: call speed, how fast friends shout, coins | `CALL_MS`, `FRIEND_DELAY`, `BINGO_COINS` in `src/bingo/bingo.ts` |
 | Board games: how long before a bot covers an away phone | `AWAY_MS` in `src/ui/board-table.ts` |
 | Table themes and card backs | `src/ui/themes.ts`, `src/style.css` |
 | Pack size, new cards per pack, gold chance, wins per pack | `src/game/collection.ts` |

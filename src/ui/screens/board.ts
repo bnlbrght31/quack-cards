@@ -30,7 +30,7 @@ export interface BoardView {
 
 const MEDALS = ['🥇', '🥈', '🥉'];
 
-const GAME_NAMES: Record<ResultGame, string> = { quack: 'Quack!', ttt: PAGES.ttt.name, dots: PAGES.dots.name, ships: PAGES.ships.name };
+const GAME_NAMES: Record<ResultGame, string> = { quack: 'Quack!', ttt: PAGES.ttt.name, dots: PAGES.dots.name, ships: PAGES.ships.name, bingo: 'Bingo' };
 const LEVEL_NAMES: Record<ResultLevel, string> = { easy: 'Easy bots', medium: 'Medium bots', hard: 'Hard bots', people: 'Two phones' };
 const PERIOD_NAMES: Record<Period, string> = { all: 'All time', month: 'Last month', week: 'Last week' };
 

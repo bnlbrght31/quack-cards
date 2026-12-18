@@ -1,9 +1,9 @@
 // The app: which screen is showing, the save, sound and family sync.
-import { FRIENDS, type FriendId } from './engine/cards';
+import { FRIENDS, FRIEND_NAMES, type FriendId } from './engine/cards';
 import { newGame, type Difficulty } from './engine/game';
 import { openPack } from './game/collection';
 import { dayKey, daysBefore, settleDays } from './game/daily';
-import { award, addPlayer, balance, buy, equip, recordResult, removePlayer, setGame, totalWins, COINS, MAX_PLAYERS, type Player, type SavedGame } from './game/save';
+import { award, addPlayer, awardCoins, balance, buy, equip, recordResult, removePlayer, setGame, totalWins, COINS, MAX_PLAYERS, type Player, type SavedGame } from './game/save';
 import { chasing, countStreak, hasTree, letGo, loadStreak, savePrice, saveStreak } from './game/streak';
 import { Boards } from './app-boards';
 import { gameDef, type GameDef, type GameId, type PageId } from './boards';
@@ -24,11 +24,15 @@ import type { Screen } from './ui/dom';
 import { binderScreen } from './ui/screens/binder';
 import { boardScreen, type BoardView } from './ui/screens/board';
 import { grownupsScreen } from './ui/screens/grownups';
-import { boardGameScreen, newBoardScreen, pickGameScreen, quackScreen, updateNeededScreen, type GamesNav } from './ui/screens/games';
+import { boardGameScreen, boardResultScreen, newBoardScreen, pickGameScreen, quackScreen, updateNeededScreen, type GamesNav } from './ui/screens/games';
 import { newGameScreen, newPlayerScreen, profilesScreen, resultScreen } from './ui/screens/menus';
 import { packScreen } from './ui/screens/pack';
 import { shopScreen } from './ui/screens/shop';
 import { Table } from './ui/table';
+import { BINGO_COINS } from './bingo/bingo';
+import { loadBingo, saveBingo, setTapMode, tapMode, type SavedBingo } from './bingo/saved';
+import { BingoTable, READY_MS } from './ui/bingo-table';
+import { bingoScreen, newBingoScreen } from './ui/screens/bingo';
 import type { StreakView } from './ui/screens/streak';
 
 /** Players a device may add by hand (linked families can bring more). */
@@ -570,6 +574,73 @@ export class App implements GamesNav {
           const tree = this.countForStreak(won);
           const newPack = won && totalWins(this.player()) % 2 === 0;
           this.show(resultScreen(this, end, won, won ? COINS[end.difficulty] : 0, () => this.startGame(end.difficulty, end.teammate), newPack, { tree }));
+        },
+      }),
+    );
+  }
+
+  // ---- QUACK bingo ---------------------------------------------------------------------------
+
+  showBingo(): void {
+    this.leaveRooms();
+    this.show(bingoScreen(this));
+    this.refreshPage = () => this.showBingo();
+  }
+
+  hasSavedBingo(): boolean {
+    return loadBingo(localKeyValue, this.player().id) !== null;
+  }
+
+  showNewBingo(): void {
+    this.show(newBingoScreen(this));
+  }
+
+  bingoTap(): boolean {
+    return tapMode(localKeyValue, this.player().id);
+  }
+
+  setBingoTap(on: boolean): void {
+    setTapMode(localKeyValue, this.player().id, on);
+    this.sfx.select();
+  }
+
+  startBingo(level: Level): void {
+    const me = this.player();
+    const pool = [...FRIENDS.filter((f) => f !== me.avatar)].sort(() => Math.random() - 0.5);
+    const game: SavedBingo = { seed: Math.floor(Math.random() * 2 ** 31), level, friends: pool.slice(0, 3), ms: -READY_MS, marks: [] };
+    saveBingo(localKeyValue, me.id, game);
+    this.playBingo(game);
+  }
+
+  resumeBingo(): void {
+    const game = loadBingo(localKeyValue, this.player().id);
+    if (game) this.playBingo(game);
+    else this.showBingo();
+  }
+
+  private playBingo(game: SavedBingo): void {
+    const me = this.player();
+    this.show(
+      new BingoTable({
+        me: { name: me.name, avatar: me.avatar },
+        game,
+        tap: tapMode(localKeyValue, me.id),
+        table: me.equipped.table,
+        sfx: this.sfx,
+        onSave: (next) => saveBingo(localKeyValue, me.id, next),
+        onLeave: () => this.showBingo(),
+        onEnd: (winner) => {
+          // Pay and count it once, then forget the game so it can't be finished twice.
+          if (!loadBingo(localKeyValue, me.id)) return this.showBingo();
+          saveBingo(localKeyValue, me.id, null);
+          const won = winner === 0;
+          const coins = won ? BINGO_COINS[game.level] : 0;
+          this.store.update((s) => {
+            const counted = recordResult(s, me.id, { game: 'bingo', level: game.level, against: game.friends, won });
+            return coins ? awardCoins(counted, me.id, coins) : counted;
+          });
+          const foe = game.friends[Math.max(0, winner - 1)];
+          this.show(boardResultScreen(this, { result: won ? 0 : 1, foe: { name: FRIEND_NAMES[foe], avatar: foe }, coins, againFirst: () => this.startBingo(game.level) }));
         },
       }),
     );

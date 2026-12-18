@@ -8,6 +8,7 @@ import { h, type Screen } from '../dom';
 import { LEVELS, codeCard, coinPill, coinsWon, friendFace, header, page, playerFace } from './common';
 import { crownNotice, logo, type MenuNav } from './menus';
 import { streakBox } from './streak';
+import { bingoIcon, type BingoNav } from './bingo';
 
 /** A game's picture: three in a row, a box being closed, or a ship under fire. */
 function gameIcon(id: PageId): HTMLElement {
@@ -20,7 +21,7 @@ function gameIcon(id: PageId): HTMLElement {
   return h('span', { class: 'game-icon', 'aria-hidden': 'true', html: `<svg viewBox="0 0 48 48">${svg}</svg>` });
 }
 
-export interface GamesNav extends MenuNav {
+export interface GamesNav extends BingoNav {
   showGame(page: PageId): void;
   /** A board game left half finished. */
   hasSavedBoard(page: PageId): boolean;
@@ -52,7 +53,14 @@ export function pickGameScreen(nav: GamesNav): Screen {
         { class: 'home-buttons' },
         h('button', { class: 'game-tile g-quack', onclick: () => nav.showQuack() }, friendFace('captain', 64, 'happy'), h('span', { class: 'game-name' }, 'Quack!'), resume(!!nav.savedGame()), streak ? h('span', { class: 'game-streak' }, `🎄 ${streak.count} of 10`) : null),
         // A soft hyphen: "Battle-ships" on two lines when a narrow phone needs it.
-        h('div', { class: 'home-row three games' }, board('ttt', PAGES.ttt.name), board('dots', PAGES.dots.name), board('ships', 'Battle\u00adships')),
+        h(
+          'div',
+          { class: 'home-row games' },
+          board('ttt', PAGES.ttt.name),
+          board('dots', PAGES.dots.name),
+          board('ships', 'Battle\u00adships'),
+          h('button', { class: 'game-tile g-bingo', onclick: () => nav.showBingo() }, bingoIcon(), h('span', { class: 'game-name' }, 'Bingo'), resume(nav.hasSavedBingo())),
+        ),
         packs ? h('button', { class: 'big-btn pack-btn', onclick: () => nav.showPack() }, `📦 Open pack${packs > 1 ? ` (${packs})` : ''}`) : null,
         h(
           'div',
@@ -168,7 +176,7 @@ export interface BoardResult extends Screen {
   setAgain(again: (() => void) | null, note?: string): void;
 }
 
-export function boardResultScreen(nav: MenuNav, o: { result: 0 | 1 | 'tie'; score: [number, number]; foe: { name: string; avatar: FriendId }; coins: number; againFirst: () => void }): BoardResult {
+export function boardResultScreen(nav: MenuNav, o: { result: 0 | 1 | 'tie'; score?: [number, number]; foe: { name: string; avatar: FriendId }; coins: number; againFirst: () => void }): BoardResult {
   const me = nav.player();
   const { result, foe } = o;
   const faces =
@@ -184,7 +192,7 @@ export function boardResultScreen(nav: MenuNav, o: { result: 0 | 1 | 'tie'; scor
     null,
     h('div', { class: 'result-title' }, result === 'tie' ? 'It’s a tie!' : result === 0 ? 'You win!' : 'So close!'),
     h('div', { class: 'result-faces' }, ...faces),
-    h('div', { class: 'result-clock' }, `You ${o.score[0]} · ${foe.name} ${o.score[1]}`),
+    o.score ? h('div', { class: 'result-clock' }, `You ${o.score[0]} · ${foe.name} ${o.score[1]}`) : null,
     o.coins > 0 ? coinsWon(balance(me), o.coins) : h('div', { class: 'menu-sub' }, result === 1 ? `${foe.name} won this one. Try again!` : ''),
     h('div', { class: 'home-buttons' }, action, h('button', { class: 'big-btn alt', onclick: () => nav.showHome() }, 'Home')),
   );

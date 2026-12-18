@@ -8,8 +8,8 @@ import type { Difficulty } from '../engine/game';
 import { daysBefore } from './days';
 
 /** The card game, or a board game's page (all its sizes and modes together). */
-export type ResultGame = 'quack' | 'ttt' | 'dots' | 'ships';
-export const RESULT_GAMES: ResultGame[] = ['quack', 'ttt', 'dots', 'ships'];
+export type ResultGame = 'quack' | 'ttt' | 'dots' | 'ships' | 'bingo';
+export const RESULT_GAMES: ResultGame[] = ['quack', 'ttt', 'dots', 'ships', 'bingo'];
 /** How hard the bots were, or `people` for a board game on two phones (no bot to set). */
 export type ResultLevel = Difficulty | 'people';
 export const RESULT_LEVELS: ResultLevel[] = ['easy', 'medium', 'hard', 'people'];
