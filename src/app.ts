@@ -29,7 +29,8 @@ import { newGameScreen, newPlayerScreen, profilesScreen, resultScreen } from './
 import { packScreen } from './ui/screens/pack';
 import { shopScreen } from './ui/screens/shop';
 import { Table } from './ui/table';
-import { BINGO_COINS } from './bingo/bingo';
+import { BINGO_COINS, SEATS } from './bingo/bingo';
+import { roomGameId, roomLevel } from './bingo/room';
 import { loadBingo, saveBingo, setTapMode, tapMode, type SavedBingo } from './bingo/saved';
 import { BingoTable, READY_MS } from './ui/bingo-table';
 import { bingoScreen, newBingoScreen } from './ui/screens/bingo';
@@ -66,7 +67,8 @@ export class App implements GamesNav {
   updateReady = false;
 
   constructor(private root: HTMLElement) {
-    root.addEventListener('pointerdown', () => this.sfx.unlock(), { once: true });
+    // iOS counts a click as a real tap for sound; pointerdown gets the sound going a moment sooner.
+    for (const type of ['pointerdown', 'click']) root.addEventListener(type, () => this.sfx.unlock());
   }
 
   async start(): Promise<void> {
@@ -283,15 +285,15 @@ export class App implements GamesNav {
 
   private joinRoom(r: RoomEntry): void {
     if (!r.game) this.openRoom(r.code);
-    else if (knowsGame(r.game)) this.boards.open(r.code);
+    else if (knowsGame(r.game) || roomLevel(r.game)) this.boards.open(r.code);
     else this.show(updateNeededScreen(() => this.showHome()));
   }
 
-  private openTogether(game: 'quack' | PageId): void {
+  private openTogether(game: 'quack' | 'bingo' | PageId): void {
     this.roomScreen = null;
     const here = togetherScreen({
       game,
-      back: () => (game === 'quack' ? this.showQuack() : this.showGame(game)),
+      back: () => (game === 'quack' ? this.showQuack() : game === 'bingo' ? this.showBingo() : this.showGame(game)),
       list: () => this.allRooms(),
       join: (r) => this.joinRoom(r),
       joinCode: async (code) => {
@@ -303,10 +305,12 @@ export class App implements GamesNav {
       make: async (what) => {
         if (!this.rooms || !this.sync.code) return 'Play together needs the family link (Grown-ups).';
         const g: GameDef | null = 'game' in what ? gameDef(what.game.id) : null;
-        const r = await this.rooms.make(this.sync.code, this.player().name, g?.id);
+        const bingo = 'bingo' in what ? roomGameId(what.bingo) : null;
+        const r = await this.rooms.make(this.sync.code, this.player().name, g?.id ?? bingo ?? undefined);
         if (this.current !== here) return null;
         if ('room' in r) {
           if (g) this.boards.open(r.room, { game: g.id });
+          else if (bingo) this.boards.open(r.room, { game: bingo, seats: SEATS });
           else if ('level' in what) this.openRoom(r.room, { level: what.level });
           return null;
         }
@@ -585,6 +589,11 @@ export class App implements GamesNav {
     this.leaveRooms();
     this.show(bingoScreen(this));
     this.refreshPage = () => this.showBingo();
+    void this.checkRooms();
+  }
+
+  showBingoTogether(): void {
+    this.openTogether('bingo');
   }
 
   hasSavedBingo(): boolean {
@@ -622,12 +631,15 @@ export class App implements GamesNav {
     const me = this.player();
     this.show(
       new BingoTable({
-        me: { name: me.name, avatar: me.avatar },
-        game,
+        players: [{ name: me.name, avatar: me.avatar }, ...game.friends.map((f) => ({ name: FRIEND_NAMES[f], avatar: f }))],
+        seat: 0,
+        seed: game.seed,
+        marks: game.marks,
         tap: tapMode(localKeyValue, me.id),
         table: me.equipped.table,
         sfx: this.sfx,
-        onSave: (next) => saveBingo(localKeyValue, me.id, next),
+        solo: { ms: game.ms, level: game.level, onSave: (ms, marks) => saveBingo(localKeyValue, me.id, { ...game, ms, marks }) },
+        leaveBox: ['Leave bingo?', 'Your card waits for you. Come back to keep playing.', 'Leave'],
         onLeave: () => this.showBingo(),
         onEnd: (winner) => {
           // Pay and count it once, then forget the game so it can't be finished twice.

@@ -7,7 +7,7 @@ card. If either of you runs out first, your team wins coins for the shop and the
 
 It also has **Tic-tac-toe**, **Dots & Boxes** and **Battleships** (three ways to fire, and the big ship is the
 Titanic), against a bot or someone on another phone, and **QUACK Bingo** (columns Q U A C K; shout
-QUACK! for five in a row) against three duck friends.
+QUACK! for five in a row) against three duck friends, or with up to 4 phones in a room.
 
 Installable web app (Vite + TypeScript, no framework), works offline, deploys to GitHub Pages.
 
@@ -74,6 +74,10 @@ The board games use simpler rooms (`/tables` and `/table/:code`, `worker/src/qua
 keeps the two seats and the list of moves, and each phone plays that list through `src/boards`. To add a
 game, write its `Rules`, add it to `GAMES`, and draw its board in `src/ui/board-table.ts`; the server
 doesn't change.
+
+QUACK Bingo rooms use the same tables with 4 seats (`make.seats`) and a Start button for the maker.
+Every phone deals from the table id, one phone calls the numbers and shouts for the duck friends, and
+the first good QUACK! in the move list wins: see `src/bingo/room.ts` and `src/app-bingo-room.ts`.
 
 Try it on the Mac: `npx wrangler dev --port 8787` in Plushie Blast's `worker/`, then
 `VITE_SYNC_URL=http://localhost:8787 npx vite` here, and open two browser windows linked to the same

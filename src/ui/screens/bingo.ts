@@ -1,9 +1,11 @@
-// QUACK bingo's own page (with the tap-my-own-squares switch) and picking how hard.
-import { BINGO_COINS } from '../../bingo/bingo';
+// QUACK bingo's own page (with the tap-my-own-squares switch), picking how hard, and the room's
+// lobby when playing on several phones.
+import { BINGO_COINS, SEATS } from '../../bingo/bingo';
 import type { Level } from '../../boards/rules';
+import type { TableMsg } from '../../engine/table-protocol';
 import { fmtCoins } from '../../game/save';
 import { h, type Screen } from '../dom';
-import { LEVELS, coinPill, friendFace, header, page } from './common';
+import { LEVELS, codeCard, coinPill, friendFace, header, page } from './common';
 import type { MenuNav } from './menus';
 
 export interface BingoNav extends MenuNav {
@@ -14,6 +16,9 @@ export interface BingoNav extends MenuNav {
   startBingo(level: Level): void;
   bingoTap(): boolean;
   setBingoTap(on: boolean): void;
+  /** Whether Play together works here (the family link and a server with tables). */
+  canPlayTables(): boolean;
+  showBingoTogether(): void;
 }
 
 /** A little QUACK card for the game's picture. */
@@ -52,6 +57,7 @@ export function bingoScreen(nav: BingoNav): Screen {
         { class: 'home-buttons' },
         saved ? h('button', { class: 'big-btn', onclick: () => nav.resumeBingo() }, '▶ Keep playing') : null,
         h('button', { class: saved ? 'big-btn alt' : 'big-btn', onclick: () => nav.showNewBingo() }, saved ? 'New game' : '▶ Play'),
+        nav.canPlayTables() ? h('button', { class: 'big-btn alt', onclick: () => nav.showBingoTogether() }, '👫 Play together') : null,
         tapSwitch(nav),
       ),
     ),
@@ -73,4 +79,40 @@ export function newBingoScreen(nav: BingoNav): Screen {
     h('div', { class: 'menu-sub dark small' }, 'Harder friends shout QUACK! faster.'),
   );
   return { el: page('new-game', header(() => nav.showBingo(), 'QUACK Bingo', coinPill(nav.player())), body) };
+}
+
+const SPOT = ['bottom', 'left', 'top', 'right'];
+
+/** A bingo room before the first game: the code to read out, who's in, and Start for the maker. */
+export function bingoLobbyScreen(o: { msg: TableMsg; connected: boolean; start(): void; leave(): void }): Screen {
+  const { msg } = o;
+  const people = msg.seats.filter((s) => s && !s.gone).length;
+  const maker = msg.seats[0];
+  const seatEl = (abs: number) => {
+    const spot = `spot-${SPOT[(abs - msg.you + SEATS) % SEATS]}`;
+    const s = msg.seats[abs];
+    if (!s || s.gone) return h('div', { class: `lobby-seat open ${spot}` }, h('span', { class: 'lobby-q' }, '+'), h('span', { class: 'lobby-name' }, 'Open'), h('small', {}, 'or a duck friend'));
+    return h(
+      'div',
+      { class: `lobby-seat ${spot}${abs === msg.you ? ' me' : ''}` },
+      friendFace(s.avatar, 54),
+      h('span', { class: 'lobby-name' }, `${abs === msg.you ? 'You' : s.name}${s.connected ? '' : ' 💤'}`),
+    );
+  };
+  const ducks = SEATS - people;
+  const action =
+    msg.you === 0
+      ? h('button', { class: 'big-btn', disabled: people < 2, onclick: () => o.start() }, people < 2 ? 'Waiting for someone to join…' : `Start${ducks ? ` (${ducks} duck friend${ducks > 1 ? 's' : ''})` : ''}`)
+      : h('div', { class: 'menu-sub', role: 'status' }, `Waiting for ${maker?.name ?? 'the room maker'} to start…`);
+  return {
+    el: page(
+      'lobby',
+      header(() => o.leave(), 'QUACK Bingo'),
+      o.connected ? null : h('div', { class: 'lobby-offline', role: 'status' }, 'Reconnecting…'),
+      codeCard(msg.code, 'Others tap Play together → Join · QUACK Bingo'),
+      h('div', { class: 'lobby-table' }, h('div', { class: 'lobby-felt' }, friendFace('captain', 40, 'happy')), ...[0, 1, 2, 3].map(seatEl)),
+      h('div', { class: 'menu-sub small' }, 'Up to 4 phones. Duck friends fill the empty seats.'),
+      h('div', { class: 'home-buttons' }, action, h('button', { class: 'big-btn alt', onclick: () => o.leave() }, 'Leave room')),
+    ),
+  };
 }

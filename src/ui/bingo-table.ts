@@ -1,17 +1,19 @@
-// The QUACK bingo screen: three duck friends' little cards at the top, Captain Quack's call in the
-// middle, your card below and the big QUACK! button. The game clock only runs while the app is on
-// screen, so nobody wins while the phone is locked.
+// The QUACK bingo screen: the other three cards small at the top, Captain Quack's call in the
+// middle, your card below and the big QUACK! button.
+//
+// Alone, the screen runs the game clock itself (only while the app is on screen, so nobody wins
+// while the phone is locked) and the duck friends shout on time. In a room the table's moves drive
+// it through `update`, and a good QUACK! is handed to the room instead of winning on the spot.
 import { COLUMNS, FREE, callsAt, deal, friendClaims, hasLine, label, lineOf, type Deal } from '../bingo/bingo';
-import type { SavedBingo } from '../bingo/saved';
-import { FRIEND_NAMES, type FriendId } from '../engine/cards';
+import type { Level } from '../boards/rules';
+import type { FriendId } from '../engine/cards';
 import type { Sfx } from './audio';
 import { faceUrl } from './card-view';
 import { h, type Screen } from './dom';
 import { confirmBox } from './screens/common';
 import { tableClass } from './themes';
 
-/** "Get ready" before the first call. */
-export const READY_MS = 2500;
+export { READY_MS } from '../bingo/bingo';
 const TICK_MS = 100;
 /** How long the winning line shows before the result. */
 const END_SHOW_MS = 2200;
@@ -23,15 +25,29 @@ const QUACKS: [number, number, number][] = [
   [840, 700, 0.2],
 ];
 
+export interface BingoPlayer {
+  name: string;
+  avatar: FriendId;
+}
+
 export interface BingoCtx {
-  me: { name: string; avatar: FriendId };
-  game: SavedBingo;
+  /** Everyone's seat, mine included (4). */
+  players: BingoPlayer[];
+  /** My seat. */
+  seat: number;
+  seed: number;
+  /** Squares I've tapped so far. */
+  marks: number[];
   /** Tap my own squares (else called numbers mark themselves). */
   tap: boolean;
   table: string;
   sfx: Sfx;
-  onSave(game: SavedBingo): void;
-  /** Seat 0 is the kid; 1–3 the friends. */
+  /** Playing alone: the game clock so far and the duck friends' level. */
+  solo?: { ms: number; level: Level; onSave(ms: number, marks: number[]): void };
+  /** In a room: my QUACK! is good, tell the table. */
+  claim?(): void;
+  /** The ✕ box: title, words, button. */
+  leaveBox: [string, string, string];
   onEnd(winner: number): void;
   onLeave(): void;
 }
@@ -42,13 +58,17 @@ export class BingoTable implements Screen {
   private ms: number;
   private marks: Set<number>;
   private claims: { seat: number; ms: number }[];
+  /** Numbers called so far (alone: from the clock; in a room: from the table). */
+  private count = 0;
   private calledCount = -1;
+  private claimed = false;
   private timer = 0;
   private last = 0;
   private over = false;
   private dead = false;
   private squares: HTMLElement[] = [];
   private minis: HTMLElement[][] = [];
+  private others: HTMLElement[] = [];
   private ball: HTMLElement;
   private strip: HTMLElement;
   private status: HTMLElement;
@@ -56,11 +76,11 @@ export class BingoTable implements Screen {
   private onVisible = () => this.visibility();
 
   constructor(private ctx: BingoCtx) {
-    const g = ctx.game;
-    this.d = deal(g.seed);
-    this.ms = g.ms;
-    this.marks = new Set(g.marks);
-    this.claims = friendClaims(this.d, g.level);
+    this.d = deal(ctx.seed);
+    this.ms = ctx.solo?.ms ?? 0;
+    this.count = ctx.solo ? callsAt(this.ms) : 0;
+    this.marks = new Set(ctx.marks);
+    this.claims = ctx.solo ? friendClaims(this.d, ctx.solo.level) : [];
     warmUpVoice();
 
     const mute = h('button', { class: 'icon-btn', 'aria-label': 'Sound on or off' }, ctx.sfx.muted ? '🔇' : '🔊');
@@ -70,22 +90,23 @@ export class BingoTable implements Screen {
       if (ctx.sfx.muted) stopVoice();
     });
 
-    const friends = g.friends.map((f, k) => {
-      const seat = k + 1;
+    const friends = ctx.players.flatMap((p, seat) => {
+      if (seat === ctx.seat) return [];
       const cells = this.d.cards[seat].map((n) => h('i', { class: n === FREE ? 'free' : '' }));
       this.minis[seat] = cells;
-      return h(
+      this.others[seat] = h(
         'div',
         { class: 'bg-friend' },
-        h('img', { class: 'avatar', src: faceUrl(f), alt: '' }),
-        h('span', { class: 'bg-friend-name' }, FRIEND_NAMES[f]),
+        h('img', { class: 'avatar', src: faceUrl(p.avatar), alt: '' }),
+        h('span', { class: 'bg-friend-name' }, p.name),
         h('div', { class: 'bg-mini', 'aria-hidden': 'true' }, ...cells),
       );
+      return [this.others[seat]];
     });
 
     this.ball = h('div', { class: 'bg-ball', 'aria-live': 'polite' });
     this.strip = h('div', { class: 'bg-strip', 'aria-label': 'Earlier calls' });
-    const card = this.d.cards[0];
+    const card = this.d.cards[ctx.seat];
     const grid = h(
       'div',
       { class: 'bg-card' },
@@ -126,7 +147,7 @@ export class BingoTable implements Screen {
   // ---- the clock ---------------------------------------------------------------------------
 
   private start(): void {
-    if (this.timer || this.over || this.dead || document.visibilityState === 'hidden') return;
+    if (!this.ctx.solo || this.timer || this.over || this.dead || document.visibilityState === 'hidden') return;
     this.last = performance.now();
     this.timer = window.setInterval(() => this.tick(), TICK_MS);
   }
@@ -151,30 +172,40 @@ export class BingoTable implements Screen {
     this.last = now;
     const first = this.claims[0];
     if (first && this.ms >= first.ms) return this.end(first.seat);
-    if (callsAt(this.ms) !== this.calledCount) {
+    this.count = callsAt(this.ms);
+    if (this.count !== this.calledCount) {
       this.render();
       this.save();
     }
   }
 
   private save(): void {
-    if (!this.over) this.ctx.onSave({ ...this.ctx.game, ms: this.ms, marks: [...this.marks] });
+    if (!this.over) this.ctx.solo?.onSave(this.ms, [...this.marks]);
+  }
+
+  /** In a room: what the table says now. `away` marks seats whose kid's phone isn't on the table. */
+  update(calls: number, winner: number | null, away: boolean[] = []): void {
+    if (this.dead || this.over) return;
+    this.others.forEach((el, seat) => el?.classList.toggle('away', !!away[seat]));
+    this.count = calls;
+    if (winner !== null) return this.end(winner);
+    if (calls !== this.calledCount) this.render();
   }
 
   // ---- what the kid does -------------------------------------------------------------------
 
   private called(): Set<number> {
-    return new Set(this.d.calls.slice(0, callsAt(this.ms)));
+    return new Set(this.d.calls.slice(0, this.count));
   }
 
   private marked(seat: number, called: Set<number>): (i: number) => boolean {
     const card = this.d.cards[seat];
-    return seat === 0 && this.ctx.tap ? (i) => this.marks.has(i) && called.has(card[i]) : (i) => called.has(card[i]);
+    return seat === this.ctx.seat && this.ctx.tap ? (i) => this.marks.has(i) && called.has(card[i]) : (i) => called.has(card[i]);
   }
 
   private tapSquare(i: number): void {
     if (this.over || !this.ctx.tap || this.marks.has(i)) return;
-    if (!this.called().has(this.d.cards[0][i])) return;
+    if (!this.called().has(this.d.cards[this.ctx.seat][i])) return;
     this.marks.add(i);
     this.ctx.sfx.select();
     this.render();
@@ -182,9 +213,9 @@ export class BingoTable implements Screen {
   }
 
   private claim(): void {
-    if (this.over) return;
+    if (this.over || this.claimed) return;
     const called = this.called();
-    if (!hasLine(this.d.cards[0], this.marked(0, called))) {
+    if (!hasLine(this.d.cards[this.ctx.seat], this.marked(this.ctx.seat, called))) {
       this.ctx.sfx.invalid();
       this.status.textContent = 'Not yet! You need 5 in a row.';
       this.quackBtn.classList.remove('nope');
@@ -192,7 +223,12 @@ export class BingoTable implements Screen {
       this.quackBtn.classList.add('nope');
       return;
     }
-    this.end(0);
+    if (!this.ctx.claim) return this.end(this.ctx.seat);
+    // The table decides who was first; until it says, show that it's on its way.
+    this.claimed = true;
+    this.status.textContent = 'QUACK!';
+    this.quackBtn.classList.add('sent');
+    this.ctx.claim();
   }
 
   private end(seat: number): void {
@@ -201,26 +237,29 @@ export class BingoTable implements Screen {
     stopVoice();
     this.ctx.sfx.quack(...QUACKS[seat]);
     const called = this.called();
-    const line = lineOf(this.d.cards[seat], this.marked(seat, called));
-    const name = seat === 0 ? 'You' : FRIEND_NAMES[this.ctx.game.friends[seat - 1]];
+    const mine = seat === this.ctx.seat;
+    const byCalls = (i: number) => called.has(this.d.cards[seat][i]);
+    const tapped = mine ? lineOf(this.d.cards[seat], this.marked(seat, called)) : [];
+    const line = tapped.length ? tapped : lineOf(this.d.cards[seat], byCalls);
     this.render();
-    if (seat === 0) for (const i of line) this.squares[i].classList.add('win');
+    if (mine) for (const i of line) this.squares[i].classList.add('win');
     else for (const i of line) this.minis[seat][i].classList.add('win');
-    this.status.textContent = `${name}: QUACK!`;
-    this.quackBtn.classList.add(seat === 0 ? 'yay' : 'gone');
-    this.el.classList.add(seat === 0 ? 'won' : 'lost');
+    this.status.textContent = `${mine ? 'You' : this.ctx.players[seat].name}: QUACK!`;
+    this.quackBtn.classList.remove('sent');
+    this.quackBtn.classList.add(mine ? 'yay' : 'gone');
+    this.el.classList.add(mine ? 'won' : 'lost');
     window.setTimeout(() => !this.dead && this.ctx.onEnd(seat), END_SHOW_MS);
   }
 
   private askLeave(): void {
     this.save();
-    confirmBox(this.el, 'Leave bingo?', 'Your card waits for you. Come back to keep playing.', 'Leave', () => this.ctx.onLeave());
+    confirmBox(this.el, ...this.ctx.leaveBox, () => this.ctx.onLeave());
   }
 
   // ---- drawing -----------------------------------------------------------------------------
 
   private render(): void {
-    const count = callsAt(this.ms);
+    const count = this.count;
     const fresh = count > this.calledCount && this.calledCount >= 0;
     this.calledCount = count;
     const called = this.called();
@@ -239,16 +278,17 @@ export class BingoTable implements Screen {
       }
     }
     this.strip.replaceChildren(...this.d.calls.slice(Math.max(0, count - 6), Math.max(0, count - 1)).reverse().map((n) => h('span', { class: `bg-chip c${Math.floor((n - 1) / 15)}` }, label(n))));
-    const mine = this.marked(0, called);
+    const mine = this.marked(this.ctx.seat, called);
     this.squares.forEach((sq, i) => {
-      if (this.d.cards[0][i] === FREE) return;
+      if (this.d.cards[this.ctx.seat][i] === FREE) return;
       sq.classList.toggle('marked', mine(i));
     });
-    for (let seat = 1; seat < this.minis.length; seat++) {
+    for (let seat = 0; seat < this.minis.length; seat++) {
+      if (!this.minis[seat]) continue;
       const theirs = this.marked(seat, called);
       this.minis[seat].forEach((cell, i) => cell.classList.toggle('on', this.d.cards[seat][i] === FREE || theirs(i)));
     }
-    if (!this.over) this.status.textContent = latest === null ? (this.ctx.tap ? 'Tap your numbers when they’re called!' : 'Your numbers mark themselves. Watch for 5 in a row!') : this.ctx.tap ? 'Got it? Tap it!' : 'Five in a row? Tap QUACK!';
+    if (!this.over && !this.claimed) this.status.textContent = latest === null ? (this.ctx.tap ? 'Tap your numbers when they’re called!' : 'Your numbers mark themselves. Watch for 5 in a row!') : this.ctx.tap ? 'Got it? Tap it!' : 'Five in a row? Tap QUACK!';
   }
 }
 

@@ -1,5 +1,8 @@
 // The open-board games in the app: solo against a bot, and on two phones through a table on the sync
-// server. app.ts owns everything else and lends what's needed through `BoardsHost`.
+// server (bingo rooms, up to four phones, use the same tables: app-bingo-room.ts). app.ts owns
+// everything else and lends what's needed through `BoardsHost`.
+import { BingoRoom } from './app-bingo-room';
+import { roomLevel } from './bingo/room';
 import { gameDef, payout, ROOM_LEVEL, type GameDef, type GameId, type PageId } from './boards';
 import { replay, type Level, type Move, type Side } from './boards/rules';
 import { loadBoard, nextFirst, saveBoard, type SavedBoard } from './boards/saved';
@@ -16,7 +19,7 @@ import type { Screen } from './ui/dom';
 import { boardResultScreen, updateNeededScreen, waitingScreen, type BoardResult, type GamesNav } from './ui/screens/games';
 import { goneScreen } from './ui/screens/lobby';
 
-type TableSession = RoomSession<TableMsg, { game: string }, TableClientMsg>;
+type TableSession = RoomSession<TableMsg, { game: string; seats?: number }, TableClientMsg>;
 
 export interface BoardsHost extends GamesNav {
   readonly store: SaveStore;
@@ -34,6 +37,8 @@ export class Boards {
   private won = { gameNo: 0, coins: 0 };
   /** Coming back to a saved table: if it's gone, just go home quietly. */
   private resuming = false;
+  /** The bingo room on screen, when the table is one. */
+  private bingo: BingoRoom | null = null;
 
   constructor(private host: BoardsHost) {}
 
@@ -105,7 +110,7 @@ export class Boards {
     return true;
   }
 
-  open(room: string, make?: { game: string }, token?: string): void {
+  open(room: string, make?: { game: string; seats?: number }, token?: string): void {
     const family = this.host.familyCode;
     if (!family || !SYNC_URL) return this.host.showHome();
     this.session?.stop();
@@ -114,6 +119,8 @@ export class Boards {
     this.session = session;
     this.table = null;
     this.result = null;
+    this.bingo?.destroy();
+    this.bingo = null;
     this.won = { gameNo: 0, coins: 0 };
     this.showWaiting(null);
     session.subscribe((e) => {
@@ -137,6 +144,8 @@ export class Boards {
   }
 
   private forget(): void {
+    this.bingo?.destroy();
+    this.bingo = null;
     this.session = null;
     this.table = null;
     this.result = null;
@@ -156,6 +165,7 @@ export class Boards {
   private onStatus(session: TableSession): void {
     const msg = session.last;
     if (!msg) return;
+    if (this.bingo) return this.bingo.status();
     if (msg.phase === 'lobby') this.showWaiting(msg);
     else this.presence(msg);
   }
@@ -163,11 +173,15 @@ export class Boards {
   private onGone(why: 'not-found' | 'full' | 'closed' | 'started'): void {
     const quiet = this.resuming && (why === 'not-found' || why === 'closed' || why === 'started');
     const result = this.result;
-    const page = gameDef(this.session?.last?.game)?.page;
+    const game = this.session?.last?.game;
+    const page = gameDef(game)?.page;
+    const told = this.bingo?.gone() ?? false;
     this.forget();
+    if (told) return;
     if (result) return result.setAgain(null, 'The room closed.');
     if (quiet) return this.host.showHome();
-    this.host.show(goneScreen(why, () => this.host.showHome(), () => (page ? this.host.showTablesTogether(page) : this.host.showHome())));
+    const together = () => (roomLevel(game) ? this.host.showBingoTogether() : page ? this.host.showTablesTogether(page) : this.host.showHome());
+    this.host.show(goneScreen(why, () => this.host.showHome(), together));
   }
 
   private presence(msg: TableMsg): void {
@@ -184,6 +198,11 @@ export class Boards {
   }
 
   private onTable(session: TableSession, msg: TableMsg): void {
+    if (roomLevel(msg.game)) {
+      this.resuming = false;
+      this.bingo ??= new BingoRoom(this.host, session, () => this.leave());
+      return this.bingo.table(msg);
+    }
     const game = gameDef(msg.game);
     if (!game) {
       this.leave();
@@ -193,7 +212,7 @@ export class Boards {
     if (msg.phase === 'lobby') return this.showWaiting(msg);
     // Seats as this phone sees them: 0 is always you.
     const mine = (seat: Side): Side => (seat === msg.you ? 0 : 1);
-    const moves: Move[] = msg.moves.map((m) => ({ seat: mine(m.seat), m: m.m }));
+    const moves: Move[] = msg.moves.map((m) => ({ seat: mine(m.seat as Side), m: m.m }));
     this.settle(msg, game, moves, mine);
     if (this.table?.gameNo !== msg.gameNo) this.openBoard(session, msg, game, mine(((msg.gameNo - 1) % 2) as Side), moves);
     else if (!this.result) this.table.board.update(moves);

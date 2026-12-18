@@ -48,3 +48,33 @@ Bingo with the columns spelled Q U A C K. Ben wants it vs duck friends first and
 - Friends never miss a number, so some friend always calls QUACK! and every game ends (about
   2 minutes). A kid who misses numbers in tap mode can tap them later while they're still in
   the strip or on the board.
+
+## Rooms on several phones (added 2026-12-18)
+Ben chose **up to four phones** and OK'd the sync-server deploy. Empty seats are duck friends.
+
+**Approaches:** (1) the existing two-seat table with no server change: rejected because two is
+too small for a family game. (2) **Chosen:** the table on the sync server gets a seat count of
+2–4, fixed when the room is made. The server still only relays numbered moves and knows nothing
+about bingo.
+
+- **Server table:** `make` may carry `seats` (2–4, default 2). People join the first empty seat.
+  A full table starts by itself, which keeps the two-player games working as before. With room to
+  spare, the maker taps **Start** once at least 2 people are in. In the lobby, someone leaving frees
+  their seat, and the maker leaving closes the room. Play again starts when everyone still at the
+  table has tapped it, with at least 2 people left.
+- **Game ids:** `bingo-easy`, `bingo-medium`, `bingo-hard`. The level sets how fast the duck
+  friends are and what the winner gets (500 / 2,500 / 5,000, as solo).
+- **Seed:** a hash of the table id + game number, so every phone deals the same 4 cards and calls.
+  Seat k plays card k. Each empty seat gets a duck friend picked from the seed, never one of the
+  humans' pictures.
+- **Moves:** `m = k` (1–75) is "call number k" and counts only when it is the next call. `m = 900` is
+  QUACK! for that move's seat, and counts only if that card has a line among the numbers called so
+  far. The first valid QUACK! in the list wins.
+- **The caller:** the lowest seat with a phone that is connected calls the numbers (2.5 s to get
+  ready, then every 4 s) and shouts for the duck friends after their delay. If that phone drops
+  out, the next one takes over. All phones locked means the game waits.
+- **Each phone:** its own card big, the other 3 small with names, the kid's own tap toggle, and the
+  voice reading calls. A kid's QUACK! is checked on the phone first ("Not yet!"), then sent, and sent
+  again until it lands or someone else wins.
+- **Leaving:** ✕ leaves the room for good (the card can't be finished later). A seat whose kid left
+  just stops shouting. Results count as game `bingo`, level `people`.

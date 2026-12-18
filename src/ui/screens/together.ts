@@ -1,6 +1,9 @@
 // Play together: join one of the family's open rooms (any game), or make one for this game. The card
-// game asks for the bots' level; Dots & Boxes asks for the size, Battleships for how to fire.
+// game and bingo ask for the bots' level; Dots & Boxes asks for the size, Battleships for how to fire.
+import { BINGO_COINS } from '../../bingo/bingo';
+import { roomLevel } from '../../bingo/room';
 import { GAMES, PAGES, fullName, gameDef, payout, ROOM_LEVEL, type GameDef, type PageId } from '../../boards';
+import type { Level } from '../../boards/rules';
 import type { Difficulty } from '../../engine/game';
 import { normalizeRoomCode, showRoomCode } from '../../engine/room-protocol';
 import { COINS, fmtCoins } from '../../game/save';
@@ -12,9 +15,9 @@ import { variantButtons } from './games';
 export interface TogetherNav {
   back(): void;
   /** Which game a new room is for. */
-  game: 'quack' | PageId;
-  /** Make a card game room, or a two-player table; resolves with a message for the kid if it couldn't. */
-  make(what: { level: Difficulty } | { game: GameDef }): Promise<string | null>;
+  game: 'quack' | 'bingo' | PageId;
+  /** Make a card game room, a two-player table or a bingo table; resolves with a message for the kid if it couldn't. */
+  make(what: { level: Difficulty } | { game: GameDef } | { bingo: Level }): Promise<string | null>;
   join(room: RoomEntry): void;
   joinCode(code: string): void;
   /** Every open room in the family, for any game. */
@@ -25,6 +28,7 @@ const LIST_EVERY_MS = 5000;
 
 const roomGame = (r: RoomEntry): string => {
   if (!r.game) return 'Quack!';
+  if (roomLevel(r.game)) return 'QUACK Bingo';
   const g = gameDef(r.game);
   return g ? fullName(g) : 'A newer game';
 };
@@ -54,6 +58,17 @@ export function togetherScreen(nav: TogetherNav): Screen {
         ),
       ),
     );
+  } else if (nav.game === 'bingo') {
+    makePanel.append(
+      h('div', { class: 'menu-sub dark small' }, 'How fast are the duck friends in empty seats?'),
+      h(
+        'div',
+        { class: 'level-list' },
+        ...LEVELS.map((l) =>
+          h('button', { class: `level-btn lv-${l.d}`, onclick: () => void make({ bingo: l.d }) }, friendFace(l.face, 44), h('span', { class: 'level-name' }, l.label), h('span', { class: 'level-coins' }, `+${fmtCoins(BINGO_COINS[l.d])} 🪙`)),
+        ),
+      ),
+    );
   } else if (nav.game === 'ttt') {
     makePanel.append(h('button', { class: 'big-btn', onclick: () => void make({ game: GAMES.ttt }) }, `Make a room`), h('div', { class: 'menu-sub dark small' }, `Winner gets ${pays(GAMES.ttt)}`));
   } else if (nav.game === 'dots') {
@@ -77,7 +92,7 @@ export function togetherScreen(nav: TogetherNav): Screen {
                 { class: 'room-btn', onclick: () => nav.join(r) },
                 h('span', { class: 'room-who' }, r.makerName),
                 h('span', { class: 'room-code' }, showRoomCode(r.code)),
-                h('span', { class: 'room-count' }, `${roomGame(r)} · ${r.humans} of ${r.game ? 2 : 4}`),
+                h('span', { class: 'room-count' }, `${roomGame(r)} · ${r.humans} of ${r.game && !roomLevel(r.game) ? 2 : 4}`),
               ),
             )),
     );
@@ -113,7 +128,7 @@ export function togetherScreen(nav: TogetherNav): Screen {
     header(() => nav.back(), 'Play together'),
     h('div', { class: 'panel' }, h('div', { class: 'menu-sub dark' }, 'Join a room'), rooms, h('div', { class: 'code-row' }, input, joinBtn)),
     note,
-    h('div', { class: 'panel' }, h('div', { class: 'menu-sub dark' }, nav.game === 'quack' ? 'Make a Quack! room' : `Make a ${PAGES[nav.game].name} room`), makePanel),
+    h('div', { class: 'panel' }, h('div', { class: 'menu-sub dark' }, nav.game === 'quack' ? 'Make a Quack! room' : nav.game === 'bingo' ? 'Make a bingo room' : `Make a ${PAGES[nav.game].name} room`), makePanel),
   );
   return { el, destroy: () => window.clearInterval(timer) };
 }

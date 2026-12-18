@@ -1317,6 +1317,8 @@ button {
 .bg-friend { display: grid; grid-template-columns: auto 1fr; grid-template-rows: auto auto; align-items: center; gap: 2px 6px; padding: 5px 7px; border-radius: 12px; background: rgba(0, 0, 0, 0.22); }
 .bg-friend .avatar { width: 26px; height: 26px; border-radius: 50%; }
 .bg-friend-name { font-weight: 800; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 64px; }
+.bg-friend.away { opacity: 0.55; }
+.bg-friend.away .bg-friend-name::after { content: ' 💤'; }
 .bg-mini { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(5, 1fr); gap: 2px; width: min(22vw, 84px); margin: 0 auto; }
 .bg-mini i { aspect-ratio: 1; border-radius: 2px; background: rgba(255, 255, 255, 0.25); }
 .bg-mini i.on { background: var(--sky); }
@@ -1346,6 +1348,7 @@ button {
 .bg-quack.nope { animation: bg-nope 0.4s; }
 .bg-quack.yay { background: #2fa84f; box-shadow: 0 5px 0 #1d6e33; }
 .bg-quack.gone { opacity: 0.5; }
+.bg-quack.sent { transform: translateY(3px); box-shadow: 0 2px 0 #7d0f3a; }
 @keyframes bg-nope { 20%, 60% { transform: translateX(-8px); } 40%, 80% { transform: translateX(8px); } }
 @media (prefers-reduced-motion: reduce) { .bg-ball.pop, .bg-sq.win, .bg-quack.nope { animation: none; } }
 @media (max-height: 700px) {

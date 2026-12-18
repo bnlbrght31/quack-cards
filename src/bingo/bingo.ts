@@ -11,6 +11,8 @@ export const COLUMNS = 'QUACK';
 export const FREE = 0;
 export const MIDDLE = 12;
 export const SEATS = 4;
+/** "Get ready" before the first call. */
+export const READY_MS = 2500;
 /** One call every 4 seconds; the first comes at game time 0. */
 export const CALL_MS = 4000;
 const TOTAL = 75;
