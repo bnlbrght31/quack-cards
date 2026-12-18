@@ -3,7 +3,8 @@ import { FRIENDS, type FriendId } from './engine/cards';
 import { newGame, type Difficulty } from './engine/game';
 import { openPack } from './game/collection';
 import { dayKey, daysBefore, settleDays } from './game/daily';
-import { award, addPlayer, buy, equip, recordResult, removePlayer, setGame, totalWins, COINS, MAX_PLAYERS, type Player, type SavedGame } from './game/save';
+import { award, addPlayer, balance, buy, equip, recordResult, removePlayer, setGame, totalWins, COINS, MAX_PLAYERS, type Player, type SavedGame } from './game/save';
+import { chasing, countStreak, hasTree, letGo, loadStreak, savePrice, saveStreak } from './game/streak';
 import { Boards } from './app-boards';
 import { gameDef, type GameDef, type GameId, type PageId } from './boards';
 import type { Level } from './boards/rules';
@@ -28,6 +29,7 @@ import { newGameScreen, newPlayerScreen, profilesScreen, resultScreen } from './
 import { packScreen } from './ui/screens/pack';
 import { shopScreen } from './ui/screens/shop';
 import { Table } from './ui/table';
+import type { StreakView } from './ui/screens/streak';
 
 /** Players a device may add by hand (linked families can bring more). */
 const MAX_LOCAL = MAX_PLAYERS;
@@ -456,6 +458,7 @@ export class App implements GamesNav {
     const won = result.team === 0;
     const key = paidKey(msg, me.id);
     let paidNow = false;
+    let tree = false;
     if (!isPaid(localKeyValue, key)) {
       const against = [1, 3].map((i) => {
         const seat = msg.seats[(msg.you + i) % 4];
@@ -463,6 +466,7 @@ export class App implements GamesNav {
       });
       this.store.update((s) => recordResult(s, me.id, { game: 'quack', level: msg.level, against, won }));
       if (won) this.store.update((s) => award(s, me.id, msg.level));
+      tree = this.countForStreak(won);
       markPaid(localKeyValue, key);
       paidNow = won;
     }
@@ -483,7 +487,7 @@ export class App implements GamesNav {
           else this.showLobby(last);
         },
         newPack,
-        { names: [names[1], names[3]], againLabel: this.session ? 'Back to room' : 'Home', clock: result.byClock ? result.points : null },
+        { names: [names[1], names[3]], againLabel: this.session ? 'Back to room' : 'Home', clock: result.byClock ? result.points : null, tree },
       ),
     );
   }
@@ -529,6 +533,7 @@ export class App implements GamesNav {
 
   startGame(d: Difficulty, teammate: FriendId): void {
     const me = this.player();
+    if (loadStreak(localKeyValue, me.id).pending) letGo(localKeyValue, me.id);
     const pool = FRIENDS.filter((f) => f !== teammate && f !== me.avatar);
     const others = pool.length >= 2 ? pool : FRIENDS.filter((f) => f !== teammate);
     const shuffled = [...others].sort(() => Math.random() - 0.5);
@@ -562,11 +567,45 @@ export class App implements GamesNav {
             const cleared = recordResult(setGame(s, id, null), id, { game: 'quack', level: end.difficulty, against: end.opponents, won });
             return won ? award(cleared, id, end.difficulty) : cleared;
           });
+          const tree = this.countForStreak(won);
           const newPack = won && totalWins(this.player()) % 2 === 0;
-          this.show(resultScreen(this, end, won, won ? COINS[end.difficulty] : 0, () => this.startGame(end.difficulty, end.teammate), newPack));
+          this.show(resultScreen(this, end, won, won ? COINS[end.difficulty] : 0, () => this.startGame(end.difficulty, end.teammate), newPack, { tree }));
         },
       }),
     );
+  }
+
+  // ---- the Christmas challenge (streak.ts) -------------------------------------------------------
+
+  /** A Quack! game ended: count it toward the streak. True when this win earned the tree. */
+  private countForStreak(won: boolean): boolean {
+    const id = this.player().id;
+    const before = hasTree(this.player());
+    this.store.update((s) => countStreak(s, localKeyValue, id, won, dayKey(new Date())));
+    const tree = !before && hasTree(this.player());
+    if (tree) this.sfx.fanfare();
+    return tree;
+  }
+
+  streak(): StreakView | null {
+    const p = this.player();
+    if (!chasing(p, dayKey(new Date()))) return null;
+    const s = loadStreak(localKeyValue, p.id);
+    const price = savePrice(s);
+    return { count: s.count, pending: s.pending, price, afford: balance(p) >= price };
+  }
+
+  saveStreak(): boolean {
+    const next = saveStreak(this.store.data, localKeyValue, this.player().id, now());
+    if (!next) return false;
+    this.store.update(() => next);
+    this.sfx.fanfare();
+    return true;
+  }
+
+  letGoStreak(): void {
+    letGo(localKeyValue, this.player().id);
+    this.sfx.select();
   }
 
   showShop(): void {

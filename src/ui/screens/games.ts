@@ -7,6 +7,7 @@ import { balance, fmtCoins, type Player } from '../../game/save';
 import { h, type Screen } from '../dom';
 import { LEVELS, codeCard, coinPill, coinsWon, friendFace, header, page, playerFace } from './common';
 import { crownNotice, logo, type MenuNav } from './menus';
+import { streakBox } from './streak';
 
 /** A game's picture: three in a row, a box being closed, or a ship under fire. */
 function gameIcon(id: PageId): HTMLElement {
@@ -38,6 +39,7 @@ export function pickGameScreen(nav: GamesNav): Screen {
   const packs = unopenedPacks(p).length;
   const crowns = nav.unseenCrowns();
   const resume = (on: boolean) => (on ? h('span', { class: 'game-resume' }, '▶ Keep playing') : null);
+  const streak = nav.streak();
   const board = (id: PageId, name: string) =>
     h('button', { class: `game-tile g-${id}`, onclick: () => nav.showGame(id) }, gameIcon(id), h('span', { class: 'game-name' }, name), resume(nav.hasSavedBoard(id)));
   return {
@@ -48,7 +50,7 @@ export function pickGameScreen(nav: GamesNav): Screen {
       h(
         'div',
         { class: 'home-buttons' },
-        h('button', { class: 'game-tile g-quack', onclick: () => nav.showQuack() }, friendFace('captain', 64, 'happy'), h('span', { class: 'game-name' }, 'Quack!'), resume(!!nav.savedGame())),
+        h('button', { class: 'game-tile g-quack', onclick: () => nav.showQuack() }, friendFace('captain', 64, 'happy'), h('span', { class: 'game-name' }, 'Quack!'), resume(!!nav.savedGame()), streak ? h('span', { class: 'game-streak' }, `🎄 ${streak.count} of 10`) : null),
         // A soft hyphen: "Battle-ships" on two lines when a narrow phone needs it.
         h('div', { class: 'home-row three games' }, board('ttt', PAGES.ttt.name), board('dots', PAGES.dots.name), board('ships', 'Battle\u00adships')),
         packs ? h('button', { class: 'big-btn pack-btn', onclick: () => nav.showPack() }, `📦 Open pack${packs > 1 ? ` (${packs})` : ''}`) : null,
@@ -84,7 +86,9 @@ function gamePage(nav: GamesNav, top: HTMLElement, o: { saved: boolean; resume()
 
 /** The card game's own page. */
 export function quackScreen(nav: GamesNav): Screen {
-  return gamePage(nav, logo(), { saved: !!nav.savedGame(), resume: () => nav.resumeGame(), fresh: () => nav.showNewGame(), together: nav.canPlayTogether() ? () => nav.showTogether() : null });
+  // After Save or Let it go, show the message a moment, then redraw (the coins changed).
+  const box = streakBox(nav, { afterChoice: () => setTimeout(() => box?.isConnected && nav.showQuack(), 1500) });
+  return gamePage(nav, h('div', { class: 'game-top' }, logo(), box), { saved: !!nav.savedGame(), resume: () => nav.resumeGame(), fresh: () => nav.showNewGame(), together: nav.canPlayTogether() ? () => nav.showTogether() : null });
 }
 
 export function boardGameScreen(nav: GamesNav, id: PageId): Screen {

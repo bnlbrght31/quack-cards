@@ -4,6 +4,7 @@ import type { Difficulty } from '../../engine/game';
 import { showRoomCode } from '../../engine/room-protocol';
 import { isComplete } from '../../game/collection';
 import { balance, fmtCoins, type Player } from '../../game/save';
+import { hasTree } from '../../game/streak';
 import { faceUrl } from '../card-view';
 import { h } from '../dom';
 
@@ -32,13 +33,18 @@ export function friendFace(f: FriendId, size: number, mood: '' | 'happy' | 'cry'
   return img;
 }
 
-/** A player's picture, with a star once they've found every card. */
+/** A player's picture, with a star once they've found every card and a tree for the Christmas challenge. */
 export function playerFace(p: Player, size: number): HTMLElement {
   const face = friendFace(p.avatar, size);
-  if (!isComplete(p)) return face;
-  const star = h('span', { class: 'set-badge', role: 'img', 'aria-label': 'Full card set' }, '⭐');
-  star.style.fontSize = `${Math.max(14, Math.round(size * 0.38))}px`;
-  return h('span', { class: 'player-face' }, face, star);
+  const badge = (cls: string, label: string, icon: string) => {
+    const el = h('span', { class: cls, role: 'img', 'aria-label': label }, icon);
+    el.style.fontSize = `${Math.max(14, Math.round(size * 0.38))}px`;
+    return el;
+  };
+  const star = isComplete(p) ? badge('set-badge', 'Full card set', '⭐') : null;
+  const tree = hasTree(p) ? badge('tree-badge', 'Christmas challenge tree', '🎄') : null;
+  if (!star && !tree) return face;
+  return h('span', { class: 'player-face' }, face, star, tree);
 }
 
 /**

@@ -4,8 +4,9 @@ import { teamPoints, type Difficulty } from '../../engine/game';
 import { COINS, DAILY_PRIZE, MAX_NAME_LENGTH, balance, fmtCoins, type Player, type SavedGame } from '../../game/save';
 import { h, type Screen } from '../dom';
 import { LEVELS, coinPill, coinsWon, friendFace, header, holdButton, page, playerFace } from './common';
+import { streakBox, type StreakNav } from './streak';
 
-export interface MenuNav {
+export interface MenuNav extends StreakNav {
   players(): Player[];
   player(): Player;
   savedGame(): SavedGame | null;
@@ -155,6 +156,8 @@ export interface ResultOptions {
   againLabel?: string;
   /** Points when the clock ended it ([yours, theirs]), null when someone went out. */
   clock?: [number, number] | null;
+  /** This win earned the Christmas tree. */
+  tree?: boolean;
 }
 
 export function resultScreen(nav: MenuNav, g: SavedGame, won: boolean, coins: number, again: () => void, newPack = false, opts: ResultOptions = {}): Screen {
@@ -175,6 +178,7 @@ export function resultScreen(nav: MenuNav, g: SavedGame, won: boolean, coins: nu
     won
       ? coinsWon(balance(me), coins)
       : h('div', { class: 'menu-sub' }, `${them1} and ${them2} won this one. Try again!`),
+    streakBox(nav, { tree: opts.tree }),
     newPack ? h('button', { class: 'big-btn pack-btn new-pack', onclick: () => nav.showPack() }, '📦 New pack! Open it') : null,
     h('div', { class: 'home-buttons' }, h('button', { class: newPack ? 'big-btn alt' : 'big-btn', onclick: again }, opts.againLabel ?? 'Play again'), h('button', { class: 'big-btn alt', onclick: () => nav.showHome() }, 'Home')),
   );

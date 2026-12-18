@@ -883,6 +883,7 @@ button {
 
 .player-face { position: relative; display: inline-flex; flex: none; }
 .set-badge { position: absolute; right: -6%; bottom: -6%; line-height: 1; filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.5)); }
+.tree-badge { position: absolute; left: -6%; bottom: -6%; line-height: 1; filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.5)); }
 
 /* A collection card: picture, number corner, name strip. */
 .cc {
@@ -1284,3 +1285,18 @@ button {
 }
 .result-action { display: flex; flex-direction: column; gap: 10px; }
 
+
+/* The Christmas challenge: ten trees that light up, the save choice, the celebration. */
+.streak-box { display: flex; flex-direction: column; align-items: center; gap: 8px; margin: 6px 12px 0; padding: 12px 14px; border-radius: 18px; background: rgba(10, 70, 40, 0.55); border: 2px solid rgba(255, 255, 255, 0.25); text-align: center; max-width: 420px; }
+.streak-title { font-weight: 900; font-size: 18px; }
+.streak-sub { font-weight: 700; font-size: 15px; }
+.tree-row { display: flex; gap: 2px; font-size: 22px; line-height: 1; }
+.tree-row span { filter: grayscale(1) brightness(1.4); opacity: 0.35; }
+.tree-row span.lit { filter: none; opacity: 1; }
+.streak-buttons { display: flex; flex-direction: column; gap: 8px; width: 100%; }
+.streak-buttons .big-btn { width: 100%; }
+.save-streak { background: #2fa84f; box-shadow: 0 4px 0 #1d6e33; color: #fff; }
+.streak-box.earned { background: rgba(10, 90, 45, 0.7); border-color: var(--sun); }
+.big-tree { font-size: 64px; line-height: 1; animation: hop 0.8s ease-in-out infinite alternate; }
+.game-streak { flex-basis: 100%; text-align: center; font-weight: 800; font-size: 15px; }
+@media (prefers-reduced-motion: reduce) { .big-tree { animation: none; } }

@@ -3,7 +3,7 @@ import { mergeSaves } from './merge';
 import { addPlayer, awardCoins, balance, emptySave, parseSave, serializeSave, type SaveData } from './save';
 import { priceOf } from './shop';
 import type { KeyValue } from './store';
-import { challengeOn, hasTree, letGo, loadStreak, recordResult, savePrice, saveStreak, STREAK_GOAL, XMAS_BADGE } from './streak';
+import { challengeOn, hasTree, letGo, loadStreak, countStreak, savePrice, saveStreak, STREAK_GOAL, XMAS_BADGE } from './streak';
 
 const DAY = '2026-12-20';
 const NOW = '2026-12-20T12:00:00.000Z';
@@ -21,7 +21,7 @@ function kid(coins = 0): SaveData {
 const me = (s: SaveData) => s.players[0];
 
 function play(s: SaveData, kv: KeyValue, results: boolean[], day = DAY): SaveData {
-  return results.reduce((acc, won) => recordResult(acc, kv, 'p1', won, day), s);
+  return results.reduce((acc, won) => countStreak(acc, kv, 'p1', won, day), s);
 }
 
 describe('the Christmas streak', () => {
@@ -72,7 +72,7 @@ describe('the Christmas streak', () => {
   it("can't save without enough coins, or without a loss to save", () => {
     const kv = memory();
     const s = play(kid(4999), kv, [true]);
-    expect(saveStreak(s, kv, 'p1', NOW)).toBeNull();
+    expect(saveStreak(s, kv, 'p1', NOW)).toBeNull(); // no loss yet
     const lost = play(s, kv, [false]);
     expect(saveStreak(lost, kv, 'p1', NOW)).toBeNull();
     expect(loadStreak(kv, 'p1').pending).toBe(true);
@@ -82,6 +82,12 @@ describe('the Christmas streak', () => {
     const kv = memory();
     play(kid(), kv, [true, true, false, true]);
     expect(loadStreak(kv, 'p1')).toEqual({ count: 1, saves: 0, pending: false });
+  });
+
+  it('a loss with no wins yet has nothing to save', () => {
+    const kv = memory();
+    play(kid(), kv, [false]);
+    expect(loadStreak(kv, 'p1')).toEqual({ count: 0, saves: 0, pending: false });
   });
 
   it('runs through January 1, then nothing changes', () => {
@@ -104,8 +110,8 @@ describe('the Christmas streak', () => {
     const kvA = memory();
     const kvB = memory();
     const base = kid(50000);
-    const a = saveStreak(play(base, kvA, [false]), kvA, 'p1', NOW) as SaveData;
-    const b = saveStreak(play({ ...base, deviceId: 'dev-b' }, kvB, [false]), kvB, 'p1', '2026-12-20T13:00:00.000Z') as SaveData;
+    const a = saveStreak(play(base, kvA, [true, false]), kvA, 'p1', NOW) as SaveData;
+    const b = saveStreak(play({ ...base, deviceId: 'dev-b' }, kvB, [true, false]), kvB, 'p1', '2026-12-20T13:00:00.000Z') as SaveData;
     const merged = parseSave(serializeSave(mergeSaves(a, b)));
     expect(balance(me(merged))).toBe(40000);
   });

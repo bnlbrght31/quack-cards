@@ -66,13 +66,14 @@ export function chasing(p: Player, day: string): boolean {
  * A Quack! game ended. A loss left open from before counts as letting it go. Ten wins in a row
  * adds the tree to the player's things. Nothing happens once the tree is earned or the challenge is over.
  */
-export function recordResult(save: SaveData, kv: KeyValue, playerId: string, won: boolean, day: string): SaveData {
+export function countStreak(save: SaveData, kv: KeyValue, playerId: string, won: boolean, day: string): SaveData {
   const p = save.players.find((x) => x.id === playerId);
   if (!p || !chasing(p, day)) return save;
   let s = loadStreak(kv, playerId);
   if (s.pending) s = { ...FRESH };
   if (!won) {
-    store(kv, playerId, { ...s, pending: true });
+    // Nothing to save with no wins yet: just start over.
+    store(kv, playerId, s.count ? { ...s, pending: true } : { ...FRESH });
     return save;
   }
   s = { ...s, count: s.count + 1 };
